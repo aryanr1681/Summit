@@ -1,22 +1,76 @@
-# Summit ▲
+# Summit
 
-> **Either you reach the summit or you die trying to reach it.**
+A personal work board: plan your day, time-block it, get reminders, focus, and track what you actually finish. Think Jira, but for one person and fast.
 
-A to-do list that turns your day into a climb. Every task you finish moves you up the mountain from Base Camp (5,364 m) toward the summit (8,849 m). Finish them all and you summit.
+**Live:** https://aryanr1681.github.io/Summit/
 
-## What's in it
+For everyday use, install it as an app: in Chrome or Edge use the install icon in the address bar; on iPhone use Share → Add to Home Screen. It then opens in its own window, works offline, and can send reminders.
 
-- **The climb.** Today's tasks are your route. The altitude counter, camp markers and the trail on the mountain move up as you tick tasks off. You get a toast at each camp (Camp I to Camp IV).
-- **The death zone.** Above 8,000 m the HUD turns red and a blizzard rolls in across the background. Push through and the weather goes calm at the summit.
-- **The crux.** Star your hardest task and it's pinned to the top, so you do it first.
-- **Summit push.** A focus timer (15/25/45/60 min) for any task. It shows the countdown in the tab title, chimes when time's up, and has a button to finish the task.
-- **Summit streak.** A record of the days you finished everything, with a 14-day strip of peaks.
-- **Carry-over.** Unfinished tasks from earlier days roll into today's climb and are tagged. You can also schedule tasks for tomorrow or any date (see *Upcoming*), and review finished ones in the *Logbook*.
-- **Living background.** The sky follows the real time of day (dawn, day, dusk, night) with stars, shooting stars, the moon and snow. You can pin a sky under ⋯ → Sky.
-- **The Wall.** 16 original quote cards plus phone and desktop wallpapers of the motto. Open any of them full size and download it as a PNG.
-- **Installable.** Works offline after the first visit. Use *Install as an app* in the ⋯ menu (Chrome/Edge) or *Add to Home Screen* (iPhone).
+## Views
 
-Keyboard: `N` new task · `F` focus timer · `W` the Wall · `Esc` close.
+- **My Day** (`1`): today's plan. Overdue and in-progress work, today's tasks, suggestions for what to pull in next, and an hour-by-hour **schedule**. Drag a task onto the schedule to time-block it, or click an empty slot to add one there.
+- **Board** (`2`): a Jira-style board. Slim cards show the title, a project tag, the task key, the due date and a Jira-style priority arrow. Drag cards between columns and reorder them. Filter by project, priority or text.
+  - **Inline create:** hover a column and click **+ Create** (or use the column's ⋯ menu). Type and press Enter; the box stays open for the next one. Quick-add shortcuts work here too. Esc closes it.
+  - **Columns are yours:** click a column name to rename it, use its ⋯ menu to move or hide it, or open **Configure columns** to add statuses such as Planning or In Review, drag columns into order, and drop them on *Hidden statuses*. Each status counts as *to do*, *in progress* or *done*, and My Day, reminders and reports follow that.
+  - **Flags:** right-click a card (or use the task's Flag button) to flag it; flagged cards turn yellow.
+- **Week** (`3`): seven day columns. Drag tasks between days, or from *Not scheduled* onto a day to plan it.
+- **All tasks** (`4`): a sortable list of everything (Open / Done / All).
+- **Reports** (`5`): done in the last 7 days vs. the week before, streak, focus time, on-time rate, 14-day chart, 12-week activity map, and breakdowns by status and project.
+
+## Stay on it: rituals, nudges, habits
+
+- **Plan my day** (`P`): on your first visit each day Summit opens a short planner. It shows what carried over, what's already on today and your list to pick from. Tick what you'll actually finish, add anything new, and press *Start my day*.
+- **Daily review** (`R`): in the evening, go through what's still open (Done / Tomorrow / Later), see what you finished, and close the day. If you haven't finished anything yet, it warns you that your streak ends tonight.
+- **Nudges**: task reminders before start time; a “Did you finish it?” check-in when a time block ends (Done / Tomorrow); a prompt at your planning time and at your review time. You also get toasts for milestones: halfway through the day, streaks of 3, 7, 14, 30… days, and a celebration when everything planned is done.
+- **Habits**: make any task repeat (every day, weekday, week or month). Finishing it creates the next one, and Reports shows each habit's streak and last 14 days. Quick add understands `daily`, `weekdays`, `weekly`, `monthly`.
+- The tab title and the installed app's icon badge show how many tasks are left today.
+
+## Calendar
+
+Open **Calendar & nudges** (sidebar, or the button on My Day):
+
+- **Daily rituals in your calendar**: add *Plan my day* and *Daily review* as daily repeating events, either straight into Google Calendar or as an `.ics` file for Apple Calendar / Outlook. Your calendar then nudges you even when Summit is closed.
+- **Tasks in your calendar**: download every scheduled task from today on as an `.ics` file, with reminders and repeats. Import it into a separate “Summit” calendar so you can clear it and import again when plans change.
+- **One task**: open it and choose *Add to calendar* (Google Calendar, or `.ics` for Apple / Outlook).
+
+Google Calendar uses your own default notification settings for imported events; Apple Calendar keeps the reminders in the file. Calendar exports are snapshots: there is no live sync, because Summit keeps your data in your browser and has no server.
+
+## Look
+
+Soft light and rising sparks drift behind frosted-glass panels, and a large quote fades in and out in the background every 40 seconds. My Day opens with a quote of the day (press shuffle for another). Quotes live in `js/quotes.js`. Turn the motion off in Settings → *Background motion & quotes* (it also stays still if your system asks for reduced motion).
+
+- **Now dock:** a floating bar at the bottom of every screen shows the one thing to do right now (the task scheduled now, what's up next, or your top priority) with **Focus** and **Done** buttons. Minimize it to a small orb. Press `F` to start focusing on it.
+- **Pace meter:** the pill in the top bar shows how much of your workday (planning time → review time) is left and whether you're ahead, on pace or behind. The thin bar under it compares time gone with work done.
+- **Deep work:** in the focus timer, press ⤢ to go full screen with just the task, a big countdown, its subtasks and a quote. Esc leaves.
+- Finishing a task sets off a small burst, and cards light up under your cursor.
+
+## Tasks
+
+Each task has a key (like `WRK-12`), status, priority, project, date, start time and duration, reminder, labels, description, subtasks, and an activity log you can add notes to. Click any task to open its details. Right-click a task for quick actions.
+
+**Quick add** understands shortcuts:
+
+| Type | Meaning |
+| --- | --- |
+| `today`, `tomorrow`, `fri`, `next week`, `2027-01-15` | date |
+| `3pm`, `9:30am`, `15:00` | start time |
+| `30m`, `1.5h` | duration |
+| `!urgent` `!high` `!med` `!low` (or `!1`–`!4`) | priority |
+| `#work` | project (by name or key) |
+| `+client` | label |
+| `backlog` | put it in the backlog |
+| `daily`, `weekdays`, `weekly`, `monthly` | repeat (habit) |
+
+Example: `Send report tomorrow 3pm 45m !high #work +client`
+
+## Reminders and focus
+
+- Tasks with a start time remind you before they start (default 10 minutes; change it per task or in Settings). Turn on **desktop notifications** in Settings to get them while Summit is in the background. Reminders only fire while Summit is open in a tab or installed as an app.
+- **Focus** starts a 15/25/45/60-minute timer on a task. It moves the task to In Progress, shows the countdown in the tab title, and logs the time to the task and to Reports.
+
+## Keyboard
+
+`C` create · `N` quick add · `P` plan my day · `R` daily review · `⌘K` / `/` search and commands · `1`–`5` switch views · in a task: `D` done, `F` focus · `Esc` close
 
 ## Run it locally
 
@@ -26,33 +80,27 @@ python3 -m http.server 8849
 # open http://localhost:8849
 ```
 
-Opening `index.html` directly also works. Downloading the quote cards as PNG and offline mode need the local server.
-
-To preview the app with sample tasks without touching your real data, open `http://localhost:8849/#demo`. You can add `&sky=night`, `&done=2` or `&open=wall|focus|summit` to the URL.
+To try it with sample data without touching your own, open `http://localhost:8849/?demo` (add `&theme=light` for the light theme).
 
 ## Your data
 
-Tasks are saved in your browser's `localStorage`. Each browser (and `localhost` vs. the deployed site) keeps its own copy, so use ⋯ → **Export / Import** to back up or move tasks.
+Everything is saved in your browser's `localStorage` (key `summit:v2`). Nothing is sent to a server. Each browser keeps its own copy, so use **Settings → Export / Import** to back up or move your tasks.
 
-## Images
+Safety nets:
+- At the start of each day, before your first change, Summit keeps a snapshot of how things stood. **Settings → Restore** brings it back.
+- If the saved data ever can't be read, Summit sets it aside (it is never overwritten) and restores the latest snapshot.
+- Summit asks the browser to keep its storage persistent, warns you if a save fails, and reminds you once a week to export a backup.
+- `?demo` shows sample data with a banner, and never touches your own data.
 
-Every image in `images/` is original SVG art generated by `tools/make-images.mjs`. To change a quote or add a new one, edit `js/quotes.js` and run:
-
-```sh
-node tools/make-images.mjs
-```
+Tasks from the old version of Summit are brought over automatically the first time you open this one.
 
 ## Layout
 
 ```
-index.html            page + overlays
-css/style.css         styles, sky palettes
-js/quotes.js          quote library
-js/scene.js           background: sky, motto, mountain, trail, weather
-js/app.js             tasks, climb, streak, focus timer, the Wall
-sw.js                 offline cache (network-first)
-images/quotes/        quote cards (SVG)
-images/wallpapers/    phone + desktop wallpapers
+index.html            page shell, sidebar, overlays
+css/style.css         design system, dark + light themes
+js/quotes.js          the quote library
+js/app.js             everything else: data, views, drag and drop, reminders, rituals, calendar export, focus timer
+sw.js                 offline cache + notification clicks
 images/icons/         app icons
-tools/make-images.mjs image generator
 ```
