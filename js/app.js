@@ -2068,10 +2068,157 @@
   }
   const dot = (ctx, x, y, size, c) => ctx.drawImage(sprite(c), x - size / 2, y - size / 2, size, size);
 
+  // Deep space (dark theme): nebulae, a faint Milky Way, distant galaxies, thousands of stars and the glowing
+  // edge of a planet. Painted once (and again on resize), with a fixed seed so the sky is the same every time.
+  const SPACE = $('#space');
+  const mulberry32 = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const gauss = (R) => (R() + R() + R() + R() - 2) / 2;
+  function paintSpace() {
+    const c = SPACE;
+    if (!c) return;
+    const dark = document.documentElement.dataset.theme !== 'light';
+    c.hidden = !dark || !S.settings.ambient;
+    document.documentElement.classList.toggle('space-on', !c.hidden);
+    if (c.hidden) return;
+    const W = Math.round(innerWidth * 1.08), H = Math.round(innerHeight * 1.08);
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    c.width = W * dpr; c.height = H * dpr;
+    c.style.width = `${W}px`; c.style.height = `${H}px`;
+    const x = c.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const R = mulberry32(20261222), m = Math.min(W, H);
+    const disc = (px, py, r, inner, outer) => { const g = x.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, inner); g.addColorStop(1, outer); x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 6.283); x.fill(); };
+
+    // the sky itself: deep navy fading to black
+    const base = x.createLinearGradient(0, 0, W * 0.35, H);
+    base.addColorStop(0, '#0b1638'); base.addColorStop(0.5, '#070c22'); base.addColorStop(1, '#03050d');
+    x.fillStyle = base; x.fillRect(0, 0, W, H);
+
+    // nebula clouds
+    x.globalCompositeOperation = 'lighter';
+    const nebula = (cx, cy, r, col, a) => {
+      for (let i = 0; i < 30; i++) {
+        const px = cx + (R() - 0.5) * r * 1.4, py = cy + (R() - 0.5) * r * 0.8, pr = r * (0.2 + R() * 0.55);
+        disc(px, py, pr, `rgba(${col},${a * (0.35 + R() * 0.65)})`, `rgba(${col},0)`);
+      }
+    };
+    nebula(W * 0.16, H * 0.2, W * 0.3, '40,85,200', 0.05);
+    nebula(W * 0.74, H * 0.16, W * 0.26, '95,65,200', 0.045);
+    nebula(W * 0.5, H * 0.62, W * 0.32, '28,72,170', 0.04);
+    nebula(W * 0.92, H * 0.5, W * 0.18, '125,75,210', 0.035);
+
+    // a faint Milky Way across the sky, with darker dust lanes along its middle
+    x.save();
+    x.translate(W * 0.5, H * 0.46); x.rotate(-0.42);
+    const L = Math.hypot(W, H), bw = m * 0.3;
+    const band = x.createLinearGradient(0, -bw, 0, bw);
+    band.addColorStop(0, 'rgba(120,140,235,0)'); band.addColorStop(0.5, 'rgba(150,168,245,0.075)'); band.addColorStop(1, 'rgba(120,140,235,0)');
+    x.fillStyle = band; x.fillRect(-L / 2, -bw, L, bw * 2);
+    for (let i = 0; i < 4200; i++) {
+      const px = (R() - 0.5) * L, py = gauss(R) * bw * 0.45, a = R() * 0.5 * Math.max(0, 1 - Math.abs(py) / bw);
+      const sz = R() < 0.92 ? 0.6 : 1.1;
+      x.fillStyle = `rgba(222,230,255,${a})`; x.fillRect(px, py, sz, sz);
+    }
+    x.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 140; i++) {
+      const px = (R() - 0.5) * L, py = gauss(R) * bw * 0.3, pr = bw * (0.08 + R() * 0.16);
+      x.save(); x.translate(px, py); x.rotate((R() - 0.5) * 0.5); x.scale(2.2, 0.55);
+      disc(0, 0, pr, `rgba(3,5,14,${0.04 + R() * 0.07})`, 'rgba(3,5,14,0)');
+      x.restore();
+    }
+    x.restore();
+
+    // distant spiral galaxies
+    x.globalCompositeOperation = 'lighter';
+    const galaxy = (cx, cy, size, tilt, rot, col) => {
+      x.save(); x.translate(cx, cy); x.rotate(rot); x.scale(1, tilt);
+      disc(0, 0, size * 0.6, `rgba(${col},0.08)`, `rgba(${col},0)`);
+      disc(0, 0, size * 0.22, 'rgba(255,240,228,0.55)', `rgba(${col},0)`);
+      for (let arm = 0; arm < 2; arm++) {
+        for (let i = 0; i < 800; i++) {
+          const t = R() * 3.3, ang = t * 2.1 + arm * Math.PI + (R() - 0.5) * 0.55;
+          const rr = size * 0.07 * Math.exp(t * 0.7) * (0.85 + R() * 0.3);
+          if (rr > size) continue;
+          x.fillStyle = `rgba(${R() < 0.3 ? '255,255,255' : col},${(0.06 + R() * 0.28) * (1 - rr / size)})`;
+          x.fillRect(Math.cos(ang) * rr, Math.sin(ang) * rr, 0.9, 0.9);
+        }
+      }
+      x.restore();
+    };
+    galaxy(W * 0.83, H * 0.17, m * 0.1, 0.42, -0.5, '170,182,255');
+    galaxy(W * 0.1, H * 0.64, m * 0.065, 0.55, 0.75, '196,170,255');
+    galaxy(W * 0.4, H * 0.07, m * 0.036, 0.35, 0.2, '168,204,255');
+
+    // thousands of far-away stars
+    const n = Math.round((W * H) / 340);
+    for (let i = 0; i < n; i++) {
+      const k = R();
+      x.fillStyle = k < 0.07 ? `rgba(255,224,196,${R() * 0.6})` : k < 0.32 ? `rgba(188,208,255,${R() * 0.6})` : `rgba(255,255,255,${R() * 0.55})`;
+      const sz = R() < 0.95 ? 0.55 : 1.05;
+      x.fillRect(R() * W, R() * H, sz, sz);
+    }
+
+    // the edge of a planet rising from the bottom-right corner, lit from the upper left
+    const r = Math.max(W, H) * 0.44, cx = W * 0.97, cy = H + r * 0.6;
+    const ldx = -0.18, ldy = -0.98; // light from above: the left of the visible edge falls into night
+    const halo = x.createRadialGradient(cx, cy, r * 0.98, cx, cy, r * 1.16);
+    halo.addColorStop(0, 'rgba(90,165,255,0.34)'); halo.addColorStop(0.3, 'rgba(60,125,255,0.12)'); halo.addColorStop(1, 'rgba(40,90,255,0)');
+    x.fillStyle = halo; x.beginPath(); x.arc(cx, cy, r * 1.16, 0, 6.283); x.fill();
+    x.globalCompositeOperation = 'source-over';
+    // day side to night side across the sphere
+    const shade = x.createLinearGradient(cx + ldx * r, cy + ldy * r, cx - ldx * r * 0.2, cy - ldy * r * 0.2);
+    shade.addColorStop(0, '#1f4d8f'); shade.addColorStop(0.2, '#12346a'); shade.addColorStop(0.45, '#081936'); shade.addColorStop(0.75, '#040b1c'); shade.addColorStop(1, '#030812');
+    x.fillStyle = shade; x.beginPath(); x.arc(cx, cy, r, 0, 6.283); x.fill();
+    x.save();
+    x.beginPath(); x.arc(cx, cy, r, 0, 6.283); x.clip();
+    const litAt = (px, py) => { const nx = (px - cx) / r, ny = (py - cy) / r; return Math.max(0, nx * ldx + ny * ldy); };
+    // land masses: faint darker and greener patches on the day side
+    for (let i = 0; i < 90; i++) {
+      const ang = Math.PI * (1.05 + R() * 0.6), rr = r * (0.55 + R() * 0.43);
+      const px = cx + Math.cos(ang) * rr, py = cy + Math.sin(ang) * rr, lit = litAt(px, py);
+      x.save(); x.translate(px, py); x.rotate(R() * 6.28); x.scale(1, 0.5 + R() * 0.4);
+      disc(0, 0, r * (0.03 + R() * 0.07), `rgba(${R() < 0.5 ? '40,78,70' : '70,82,72'},${0.35 * lit})`, 'rgba(40,78,70,0)');
+      x.restore();
+    }
+    x.globalCompositeOperation = 'lighter';
+    // cloud bands: thin, stretched wisps that follow the curve of the planet
+    for (let i = 0; i < 420; i++) {
+      const ang = Math.PI * (1.02 + R() * 0.66), rr = r * (0.5 + R() * 0.49);
+      const px = cx + Math.cos(ang) * rr, py = cy + Math.sin(ang) * rr, lit = litAt(px, py);
+      if (lit < 0.04) continue;
+      x.save(); x.translate(px, py); x.rotate(ang + Math.PI / 2 + (R() - 0.5) * 0.5); x.scale(1, 0.18 + R() * 0.2);
+      disc(0, 0, r * (0.02 + R() * 0.06), `rgba(225,236,255,${(0.05 + R() * 0.1) * lit * lit})`, 'rgba(225,236,255,0)');
+      x.restore();
+    }
+    // city lights on the night side
+    for (let k = 0; k < 40; k++) {
+      const ang = Math.PI * (1.05 + R() * 0.62), rr = r * (0.55 + R() * 0.43);
+      const ccx = cx + Math.cos(ang) * rr, ccy = cy + Math.sin(ang) * rr;
+      if (litAt(ccx, ccy) > 0.42) continue;
+      for (let i = 0; i < 26; i++) { x.fillStyle = `rgba(255,212,150,${0.12 + R() * 0.4})`; x.fillRect(ccx + gauss(R) * r * 0.035, ccy + gauss(R) * r * 0.02, 0.9, 0.9); }
+    }
+    // the atmosphere glowing just inside the edge
+    const air = x.createRadialGradient(cx, cy, r * 0.9, cx, cy, r);
+    air.addColorStop(0, 'rgba(110,180,255,0)'); air.addColorStop(1, 'rgba(120,190,255,0.32)');
+    x.fillStyle = air; x.beginPath(); x.arc(cx, cy, r, 0, 6.283); x.fill();
+    x.restore();
+    x.globalCompositeOperation = 'lighter';
+    x.strokeStyle = 'rgba(140,200,255,0.65)'; x.lineWidth = 1.5;
+    x.shadowColor = 'rgba(90,170,255,0.95)'; x.shadowBlur = 18;
+    x.beginPath(); x.arc(cx, cy, r, Math.PI * 1.02, Math.PI * 1.66); x.stroke();
+    x.shadowBlur = 0;
+
+    // soft vignette at the edges
+    x.globalCompositeOperation = 'source-over';
+    const v = x.createRadialGradient(W / 2, H / 2, m * 0.35, W / 2, H / 2, Math.max(W, H) * 0.78);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(2,3,8,0.55)');
+    x.fillStyle = v; x.fillRect(0, 0, W, H);
+  }
+
   // Background stars: a calm field of tiny stars all over the page. Each one slowly fades in, glows for a
   // few seconds, fades out and reappears somewhere else; a few brighter ones show a faint glint at their peak.
   const STARS = { c: $('#sparks'), raf: 0, last: 0, dpr: 1, list: [] };
-  const STAR_TINT = { dark: ['255,255,255', '232,224,255', '210,196,255', '190,172,255'], light: ['124,108,255', '140,118,235', '110,96,220', '160,140,245'] };
+  const STAR_TINT = { dark: ['255,255,255', '214,228,255', '190,210,255', '255,236,214'], light: ['124,108,255', '140,118,235', '110,96,220', '160,140,245'] };
   const smooth = (x) => x * x * (3 - 2 * x);
   function newStar(W, H, delay) {
     const big = Math.random() < 0.07;
@@ -2084,6 +2231,7 @@
     };
   }
   function sparks() {
+    paintSpace();
     const c = STARS.c;
     if (!c) return;
     cancelAnimationFrame(STARS.raf);

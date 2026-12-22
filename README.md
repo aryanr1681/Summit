@@ -37,7 +37,7 @@ Google Calendar uses your own default notification settings for imported events;
 
 ## Look
 
-Soft light and a calm field of tiny stars (each slowly fading in, glowing and fading out, a few with a faint glint) sit behind frosted-glass panels, and a large quote fades in and out in the background every 40 seconds. My Day opens with a quote of the day (press shuffle for another). Quotes live in `js/quotes.js`. Turn the motion off in Settings → *Background motion & quotes* (it also stays still if your system asks for reduced motion).
+In the dark theme, Summit sits in deep space: a navy sky with soft nebulae, a faint Milky Way, distant spiral galaxies, thousands of stars and the glowing edge of an Earth-like planet in the corner, drifting very slowly while a layer of stars twinkles gently. It all sits behind frosted-glass panels, and a large quote fades in and out in the background every 40 seconds. My Day opens with a quote of the day (press shuffle for another). Quotes live in `js/quotes.js`. Turn the motion off in Settings → *Background motion & quotes* (it also stays still if your system asks for reduced motion).
 
 - **Now dock:** a floating bar at the bottom of every screen shows the one thing to do right now (the task scheduled now, what's up next, or your top priority) with **Focus** and **Done** buttons. Minimize it to a small orb. Press `F` to start focusing on it.
 - **Pace meter:** the pill in the top bar shows how much of your workday (planning time → review time) is left and whether you're ahead, on pace or behind. The thin bar under it compares time gone with work done.
