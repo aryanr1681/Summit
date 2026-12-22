@@ -1154,3 +1154,6 @@ button.chip { cursor: pointer; }
 .modal-wrap { z-index: 80; }
 .menu { z-index: 86; }
 .toasts { z-index: 90; }
+
+/* foreground sparks: above everything, never in the way */
+.fx-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 96; pointer-events: none; }
