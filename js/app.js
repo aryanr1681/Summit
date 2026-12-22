@@ -55,6 +55,9 @@
     sunset: '<svg viewBox="0 0 24 24"><path d="M3 18h18M5.5 14.5a6.5 6.5 0 0 1 13 0M12 3v4M9 5.5l3 3 3-3M3.5 10.5l1.4 1M20.5 10.5l-1.4 1M8 21.5h8"/></svg>',
     calplus: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg>',
     external: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    music: '<svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
+    wave: '<svg viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></svg>',
+    commit: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M2.5 12h6M15.5 12h6"/></svg>',
     cloud: '<svg viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/></svg>',
     down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
     expand: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
@@ -170,7 +173,7 @@
     { id: 'p-personal', name: 'Personal', key: 'PER', color: COLORS[1] },
     { id: 'p-learn', name: 'Learning', key: 'LRN', color: COLORS[2] },
   ];
-  const fresh = () => ({ v: 2, seq: 0, tasks: [], projects: defaultProjects(), statuses: defaultStatuses(), focus: [], settings: defaultSettings(), timer: null, lastBrief: null, rituals: {}, miles: {} });
+  const fresh = () => ({ v: 2, seq: 0, tasks: [], projects: defaultProjects(), statuses: defaultStatuses(), focus: [], settings: defaultSettings(), timer: null, lastBrief: null, rituals: {}, miles: {}, deleted: {}, music: { sources: [], current: null, auto: true }, github: { logins: [] } });
 
   function normalize(s) {
     const out = { ...fresh(), ...s };
@@ -180,6 +183,9 @@
     if (!out.rituals || typeof out.rituals !== 'object') out.rituals = {};
     if (!out.miles || typeof out.miles !== 'object') out.miles = {};
     if (!out.deleted || typeof out.deleted !== 'object') out.deleted = {};
+    out.music = { sources: [], current: null, auto: true, ...(s.music || {}) };
+    if (!Array.isArray(out.music.sources)) out.music.sources = [];
+    out.github = { logins: [], ...(s.github || {}) };
     if (!Array.isArray(out.statuses)) out.statuses = defaultStatuses();
     out.statuses = out.statuses.filter((x) => x && x.id && x.name && CATS[x.cat]);
     for (const b of defaultStatuses()) if (!out.statuses.some((x) => x.id === b.id)) out.statuses.push(b);
@@ -220,7 +226,7 @@
   const SNAP_KEY = `${KEY}:snapshot`;
   const readJSON = (k) => { const raw = localStorage.getItem(k); return raw ? JSON.parse(raw) : null; };
   function load() {
-    if (DEMO) return demoState();
+    if (DEMO) return normalize(demoState());
     let raw = null;
     try {
       raw = localStorage.getItem(KEY);
@@ -689,6 +695,7 @@
           h('div', { class: 'mini' },
             h('span', { class: `chip${streak ? ' flame' : ''}`, title: 'Days in a row you finished something' }, icon('flame'), `${streak} day${streak === 1 ? '' : 's'}`),
             h('span', { class: 'chip', title: 'Focus time today' }, icon('target'), fmtDur(focus)),
+            ghLogins().length && GHP.data ? h('button', { class: `chip gh-chip${GHP.data.todayCount ? ' on' : ''}`, 'data-act': 'go-reports', title: 'GitHub contributions today' }, icon('commit'), `${GHP.data.todayCount} today`) : null,
             overdue.length ? h('span', { class: 'chip overdue' }, `${overdue.length} overdue`) : null))),
       h('div', { class: 'hero-quote glass' }, icon('quote'), quoteFig(q, 'q'),
         h('button', { class: 'icon-btn sm', 'data-act': 'quote-next', title: 'Another quote', 'aria-label': 'Show another quote' }, icon('shuffle')))));
@@ -701,11 +708,13 @@
     if (suggestions.length) groups.push(group('Up next · not scheduled', suggestions, { suggest: true }));
     if (doneToday.length) groups.push(group('Completed today', doneToday));
 
+    if (ghLogins().length) refreshGitHub();
     VIEW.append(h('div', { class: 'day-grid' },
-      h('div', { class: 'panel' },
+      h('div', { class: 'day-left' }, h('div', { class: 'panel' },
         h('div', { class: 'panel-head' }, h('h2', {}, 'Tasks'), h('span', { class: 'sub' }, 'Drag a task onto the timeline to time-block it'),
           h('div', { class: 'right' }, h('button', { class: 'btn sm', 'data-act': 'new', 'data-date': t }, icon('plus'), 'Add'))),
         ...groups),
+        ghLogins().length ? githubPanel() : null),
       h('div', { class: 'timeline-wrap' }, h('div', { class: 'panel' },
         h('div', { class: 'panel-head' }, h('h2', {}, 'Schedule'), h('span', { class: 'sub' }, 'Click a slot to add'),
           h('div', { class: 'right' }, h('span', { class: 'chip' }, icon('clock'), fmtDur(todays.concat(doneToday.filter((x) => x.date === t)).reduce((a, x) => a + (x.time ? x.dur || 0 : 0), 0)), ' blocked'))),
@@ -1116,6 +1125,7 @@
   // ---------- Reports ----------
   function renderReports() {
     const t = today();
+    if (ghLogins().length) refreshGitHub();
     const doneBy = {}, createdBy = {};
     for (const x of S.tasks) {
       if (x.doneAt) { const k = dayOf(x.doneAt); doneBy[k] = (doneBy[k] || 0) + 1; }
@@ -1209,6 +1219,7 @@
         h('div', { class: 'panel' },
           h('div', { class: 'panel-head' }, h('h2', {}, 'Completed by project'), h('span', { class: 'sub' }, 'Last 30 days')),
           h('div', { class: 'bars' }, byProj.length ? byProj.map((b) => hbar(h('span', { class: 'label' }, h('span', { class: 'dot', style: { width: '8px', height: '8px', borderRadius: '3px', background: b.p.color, flex: 'none' } }), b.p.name), b.n, projMax, b.p.color)) : h('span', { class: 'muted' }, 'No projects'))))));
+    VIEW.append(h('div', { class: 'gh-report' }, githubReport()));
   }
 
   const RENDER = { today: renderToday, board: renderBoard, week: renderWeek, list: renderList, reports: renderReports };
@@ -1951,7 +1962,7 @@
     el.hidden = false;
     el.className = `pace ${cls}`;
     el.title = `${Math.round(frac * 100)}% of your workday has passed · ${Math.round(donePct * 100)}% of today's tasks are done`;
-    el.replaceChildren(h('span', { class: 'pace-dot' }), h('span', { class: 'pace-t' }, label), st.total ? h('b', {}, `${done}/${st.total}`) : null);
+    el.replaceChildren(...[h('span', { class: 'pace-dot' }), h('span', { class: 'pace-t' }, label), st.total ? h('b', {}, `${done}/${st.total}`) : null].filter(Boolean));
     $('#daybar .el').style.width = `${frac * 100}%`;
     $('#daybar .dn').style.width = `${donePct * 100}%`;
   }
@@ -1987,7 +1998,9 @@
     }
     const d = dockPick();
     el.className = `dock glow-ring ${d.mode}`;
-    const minBtn = h('button', { class: 'icon-btn sm dock-min', 'data-act': 'dock-toggle', title: 'Minimize', 'aria-label': 'Minimize' }, icon('down'));
+    const minBtn = h('div', { class: 'dock-tools' },
+      h('button', { class: `icon-btn sm${MUS.playing ? ' on-air' : ''}`, 'data-act': 'music', title: 'Focus music', 'aria-label': 'Focus music' }, icon('music')),
+      h('button', { class: 'icon-btn sm dock-min', 'data-act': 'dock-toggle', title: 'Minimize', 'aria-label': 'Minimize' }, icon('down')));
     if (d.t) {
       el.replaceChildren(
         h('span', { class: 'dock-pulse' }),
@@ -2134,7 +2147,7 @@
     for (const k of LOCAL_SETTINGS) delete settings[k];
     return { ...rest, settings };
   }
-  const metaOf = (s) => JSON.stringify([s.projects, s.statuses, payload(s).settings]);
+  const metaOf = (s) => JSON.stringify([s.projects, s.statuses, payload(s).settings, s.music, s.github]);
   let metaHash = null;
 
   function mergeState(local, remote) {
@@ -2162,6 +2175,7 @@
     return {
       ...local, tasks, deleted, seq, focus, rituals, miles: miles || {},
       projects: meta.projects || local.projects, statuses: meta.statuses || local.statuses, settings,
+      music: meta.music || local.music, github: meta.github || local.github,
       metaAt: Math.max(local.metaAt || 0, remote.metaAt || 0),
       lastExport: Math.max(local.lastExport || 0, remote.lastExport || 0),
       backupNudged: Math.max(local.backupNudged || 0, remote.backupNudged || 0),
@@ -2328,6 +2342,433 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); else if (SY.dirty) syncNow(); });
   addEventListener('online', () => syncNow());
   setInterval(() => { if (!document.hidden) syncNow(); }, 60000);
+  setInterval(() => { if (!document.hidden) refreshGitHub(); }, 15 * 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGitHub(); });
+
+  // ---------- focus music: Spotify, YouTube (Music) and built-in noise ----------
+  const MUSIC_PRESETS = [
+    { id: 'n-brown', kind: 'noise', ref: 'brown', title: 'Brown noise', sub: 'Deep and soft · works offline' },
+    { id: 'n-pink', kind: 'noise', ref: 'pink', title: 'Pink noise', sub: 'Like steady rain · works offline' },
+    { id: 'n-white', kind: 'noise', ref: 'white', title: 'White noise', sub: 'Bright, masks chatter · works offline' },
+    { id: 'sp-deep', kind: 'spotify', ref: 'playlist/37i9dQZF1DWZeKCadgRdKQ', title: 'Deep Focus', sub: 'Spotify playlist' },
+    { id: 'sp-lofi', kind: 'spotify', ref: 'playlist/37i9dQZF1DWWQRwui0ExPn', title: 'lofi beats', sub: 'Spotify playlist' },
+    { id: 'sp-brain', kind: 'spotify', ref: 'playlist/37i9dQZF1DWXLeA8Omikj7', title: 'Brain Food', sub: 'Spotify playlist' },
+    { id: 'sp-piano', kind: 'spotify', ref: 'playlist/37i9dQZF1DX4sWSpwq3LiO', title: 'Peaceful Piano', sub: 'Spotify playlist' },
+    { id: 'yt-lofi', kind: 'youtube', ref: 'v=jfKfPfyJRdk', title: 'lofi hip hop radio', sub: 'YouTube · Lofi Girl · live' },
+    { id: 'yt-synth', kind: 'youtube', ref: 'v=4xDzrJKXOOY', title: 'synthwave radio', sub: 'YouTube · Lofi Girl · live' },
+    { id: 'yt-1am', kind: 'youtube', ref: 'v=lTRiuFIWV54', title: '1 A.M Study Session', sub: 'YouTube · Lofi Girl' },
+  ];
+  const KIND = { spotify: { name: 'Spotify', ic: 'music' }, youtube: { name: 'YouTube', ic: 'play' }, noise: { name: 'Focus sound', ic: 'wave' } };
+  const MUS = { el: $('#music'), src: null, playing: false, started: false, min: false, body: null, sp: null, spApi: null, yt: null, noise: null };
+  const musicSources = () => [...(S.music.sources || []), ...MUSIC_PRESETS];
+  const findSource = (id) => musicSources().find((x) => x.id === id);
+
+  function parseMusicLink(raw) {
+    const s = (raw || '').trim();
+    let m = /^spotify:(playlist|album|track|episode|show|artist):([A-Za-z0-9]+)/.exec(s);
+    if (m) return { kind: 'spotify', ref: `${m[1]}/${m[2]}` };
+    let u;
+    try { u = new URL(s); } catch { return null; }
+    const host = u.hostname.replace(/^(www|m)\./, '');
+    if (host === 'open.spotify.com') {
+      m = /\/(playlist|album|track|episode|show|artist)\/([A-Za-z0-9]+)/.exec(u.pathname);
+      return m ? { kind: 'spotify', ref: `${m[1]}/${m[2]}` } : null;
+    }
+    if (['youtube.com', 'music.youtube.com', 'youtu.be', 'youtube-nocookie.com'].includes(host)) {
+      const list = u.searchParams.get('list');
+      let v = u.searchParams.get('v');
+      if (host === 'youtu.be') v = u.pathname.slice(1).split('/')[0];
+      m = /^\/(?:embed|live|shorts)\/([\w-]{11})/.exec(u.pathname);
+      if (m) v = m[1];
+      if (v && !/^[\w-]{11}$/.test(v)) v = null;
+      if (v || list) return { kind: 'youtube', ref: [v && `v=${v}`, list && `list=${list}`].filter(Boolean).join('&') };
+    }
+    return null;
+  }
+  async function musicTitle(src) {
+    const url = src.kind === 'spotify'
+      ? `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/${src.ref}`)}`
+      : `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/${new URLSearchParams(src.ref).get('v') ? `watch?${src.ref}` : `playlist?${src.ref}`}`)}`;
+    try { const j = await (await fetch(url)).json(); return { title: j.title, sub: j.author_name ? `${KIND[src.kind].name} · ${j.author_name}` : KIND[src.kind].name }; } catch { return null; }
+  }
+
+  // Built-in noise: a few seconds of generated noise that loops without a seam.
+  function noiseBuffer(ctx, color) {
+    const N = ctx.sampleRate * 8, F = Math.floor(ctx.sampleRate * 0.5);
+    const buf = ctx.createBuffer(2, N, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const raw = new Float32Array(N + F);
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
+      for (let i = 0; i < N + F; i++) {
+        const w = Math.random() * 2 - 1;
+        if (color === 'white') raw[i] = w * 0.22;
+        else if (color === 'pink') {
+          b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.969 * b2 + w * 0.153852;
+          b3 = 0.8665 * b3 + w * 0.3104856; b4 = 0.55 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.016898;
+          raw[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.07; b6 = w * 0.115926;
+        } else { last = (last + 0.02 * w) / 1.02; raw[i] = last * 2.6; }
+      }
+      const d = buf.getChannelData(ch);
+      for (let i = 0; i < N; i++) d[i] = raw[i];
+      for (let i = 0; i < F; i++) { const t = i / F; d[i] = raw[i] * Math.sqrt(t) + raw[N + i] * Math.sqrt(1 - t); }
+    }
+    return buf;
+  }
+  function noisePlay(color) {
+    unlockAudio();
+    if (!audio) return;
+    if (!MUS.noise || MUS.noise.color !== color) {
+      noiseStop(true);
+      const src = audio.createBufferSource(), gain = audio.createGain();
+      src.buffer = noiseBuffer(audio, color); src.loop = true;
+      gain.gain.value = 0;
+      src.connect(gain).connect(audio.destination);
+      src.start();
+      MUS.noise = { color, src, gain };
+    }
+    MUS.noise.gain.gain.cancelScheduledValues(audio.currentTime);
+    MUS.noise.gain.gain.setTargetAtTime(0.9, audio.currentTime, 0.4);
+    MUS.playing = true;
+  }
+  function noiseStop(hard) {
+    if (!MUS.noise) return;
+    const n = MUS.noise;
+    n.gain.gain.setTargetAtTime(0, audio.currentTime, 0.25);
+    if (hard) { setTimeout(() => { try { n.src.stop(); } catch { /* stopped */ } }, 900); MUS.noise = null; }
+    MUS.playing = false;
+  }
+
+  function loadSpotifyApi() {
+    if (MUS.spApi) return MUS.spApi;
+    MUS.spApi = new Promise((resolve, reject) => {
+      window.onSpotifyIframeApiReady = resolve;
+      const s = h('script', { src: 'https://open.spotify.com/embed/iframe-api/v1', async: true });
+      s.onerror = () => { MUS.spApi = null; reject(new Error('blocked')); };
+      document.head.append(s);
+      setTimeout(() => reject(new Error('timeout')), 8000);
+    });
+    return MUS.spApi;
+  }
+  const ytCmd = (func) => MUS.yt?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*');
+
+  function musicTeardown() {
+    noiseStop(true);
+    try { MUS.sp?.destroy?.(); } catch { /* gone */ }
+    MUS.sp = null; MUS.yt = null; MUS.playing = false; MUS.started = false;
+    MUS.body?.replaceChildren();
+  }
+  function musicStart(src, autoplay = true) {
+    if (!src) return;
+    musicTeardown();
+    MUS.src = src;
+    if (S.music.current !== src.id) { S.music.current = src.id; save(); }
+    MUS.el.hidden = false;
+    document.body.classList.add('music-on');
+    MUS.body = h('div', { class: `mu-body k-${src.kind}` });
+    MUS.el.replaceChildren(h('div', { class: 'mu-head' }), MUS.body);
+    if (src.kind === 'noise') {
+      MUS.body.append(h('div', { class: 'mu-wave', 'aria-hidden': 'true' }, Array.from({ length: 28 }, (_, i) => h('i', { style: { '--d': `${(i * 137) % 900}ms`, '--h': `${30 + ((i * 53) % 70)}%` } }))));
+      if (autoplay) { noisePlay(src.ref); MUS.started = true; }
+    } else if (src.kind === 'youtube') {
+      const p = new URLSearchParams(src.ref), v = p.get('v'), list = p.get('list');
+      const q = new URLSearchParams({ enablejsapi: '1', autoplay: autoplay ? '1' : '0', rel: '0', modestbranding: '1', playsinline: '1' });
+      if (location.protocol.startsWith('http')) q.set('origin', location.origin);
+      if (list) q.set('list', list);
+      MUS.yt = h('iframe', { src: `https://www.youtube-nocookie.com/embed/${v || 'videoseries'}?${q}`, title: src.title, allow: 'autoplay; encrypted-media; picture-in-picture', referrerpolicy: 'strict-origin-when-cross-origin', allowfullscreen: true });
+      MUS.body.append(MUS.yt);
+      MUS.playing = autoplay; MUS.started = autoplay;
+    } else {
+      const host = h('div');
+      MUS.body.append(host);
+      const fallback = () => MUS.body.replaceChildren(h('iframe', { src: `https://open.spotify.com/embed/${src.ref}?utm_source=generator`, title: src.title, allow: 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture', height: 152 }));
+      loadSpotifyApi().then((api) => {
+        if (MUS.src !== src) return;
+        api.createController(host, { uri: `spotify:${src.ref.replace('/', ':')}`, width: '100%', height: 152 }, (ctrl) => {
+          MUS.sp = ctrl;
+          ctrl.addListener('playback_update', (e) => { const p = !e.data.isPaused; if (p !== MUS.playing) { MUS.playing = p; if (p) MUS.started = true; musicHead(); } });
+          if (autoplay) ctrl.addListener('ready', () => { ctrl.play(); MUS.started = true; });
+        });
+      }).catch(() => { if (MUS.src === src) fallback(); });
+    }
+    musicHead();
+  }
+  function musicPlay() {
+    const src = MUS.src;
+    if (!src) return;
+    if (src.kind === 'noise') noisePlay(src.ref);
+    else if (src.kind === 'youtube') { ytCmd('playVideo'); MUS.playing = true; }
+    else if (MUS.sp) { if (MUS.started) MUS.sp.resume(); else MUS.sp.play(); MUS.started = true; MUS.playing = true; }
+    MUS.started = true;
+    musicHead();
+  }
+  function musicPause() {
+    const src = MUS.src;
+    if (!src) return;
+    if (src.kind === 'noise') noiseStop(false);
+    else if (src.kind === 'youtube') ytCmd('pauseVideo');
+    else MUS.sp?.pause();
+    MUS.playing = false;
+    musicHead();
+  }
+  function musicClose() {
+    musicTeardown();
+    MUS.src = null;
+    MUS.el.hidden = true;
+    document.body.classList.remove('music-on');
+  }
+  function musicHead() {
+    const src = MUS.src, head = $('.mu-head', MUS.el);
+    if (!src || !head) return;
+    MUS.el.classList.toggle('min', MUS.min);
+    MUS.el.classList.toggle('playing', MUS.playing);
+    head.replaceChildren(
+      h('span', { class: `mu-ic k-${src.kind}` }, icon(KIND[src.kind].ic)),
+      h('div', { class: 'mu-t' }, h('b', {}, src.title), h('span', {}, src.sub || KIND[src.kind].name)),
+      h('button', { class: 'icon-btn sm', title: MUS.playing ? 'Pause' : 'Play', 'aria-label': MUS.playing ? 'Pause music' : 'Play music', onclick: () => (MUS.playing ? musicPause() : musicPlay()) }, icon(MUS.playing ? 'pause' : 'play')),
+      h('button', { class: 'icon-btn sm', title: 'Choose music', 'aria-label': 'Choose music', onclick: openMusic }, icon('list')),
+      h('button', { class: 'icon-btn sm', title: MUS.min ? 'Show player' : 'Shrink player', 'aria-label': MUS.min ? 'Show player' : 'Shrink player', onclick: () => { MUS.min = !MUS.min; musicHead(); } }, icon(MUS.min ? 'expand' : 'down')),
+      h('button', { class: 'icon-btn sm', title: 'Stop and close', 'aria-label': 'Stop music and close player', onclick: musicClose }, icon('x')));
+  }
+  // Focus sessions start and pause the music when "Play with focus" is on.
+  function musicForFocus(on) {
+    if (!S.music.auto) return;
+    if (on) {
+      const src = findSource(S.music.current);
+      if (!src) return;
+      if (MUS.src?.id === src.id) musicPlay(); else musicStart(src, true);
+    } else if (MUS.playing) musicPause();
+  }
+
+  function openMusic() {
+    const cur = S.music.current;
+    const tile = (src, removable) => h('div', { class: `mu-tile k-${src.kind}${cur === src.id ? ' on' : ''}` },
+      h('button', { type: 'button', class: 'mu-pick', onclick: () => { musicStart(src, true); closeModal(); } },
+        h('span', { class: `mu-ic k-${src.kind}` }, icon(KIND[src.kind].ic)),
+        h('span', { class: 'mu-t' }, h('b', {}, src.title), h('span', {}, cur === src.id ? (MUS.playing ? 'Playing now' : 'Selected') : src.sub || KIND[src.kind].name))),
+      removable ? h('button', { type: 'button', class: 'icon-btn sm', 'aria-label': `Remove ${src.title}`, title: 'Remove', onclick: () => {
+        S.music.sources = S.music.sources.filter((x) => x.id !== src.id);
+        if (S.music.current === src.id) { S.music.current = null; if (MUS.src?.id === src.id) musicClose(); }
+        save(); openMusic();
+      } }, icon('x')) : null);
+    const group = (title, note, list, removable) => (list.length ? h('div', { class: 'mu-group' }, h('div', { class: 'plan-h' }, title, note ? h('span', {}, note) : null), h('div', { class: 'mu-grid' }, list.map((x) => tile(x, removable)))) : null);
+    const linkIn = h('input', { class: 'input', placeholder: 'Paste a Spotify, YouTube or YouTube Music link', autocomplete: 'off', spellcheck: 'false' });
+    const msg = h('span', { class: 'hint' });
+    const add = async () => {
+      const p = parseMusicLink(linkIn.value);
+      if (!p) { msg.textContent = 'That doesn’t look like a Spotify or YouTube link.'; msg.style.color = 'var(--danger)'; return; }
+      msg.textContent = 'Adding…'; msg.style.color = '';
+      const meta = await musicTitle(p);
+      const src = { id: `u-${uid()}`, ...p, title: meta?.title || (p.kind === 'spotify' ? `Spotify ${p.ref.split('/')[0]}` : 'YouTube'), sub: meta?.sub || KIND[p.kind].name };
+      S.music.sources = [src, ...(S.music.sources || [])].slice(0, 30);
+      save(); closeModal(); musicStart(src, true);
+    };
+    linkIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+    const autoSw = h('button', { type: 'button', class: `switch${S.music.auto ? ' on' : ''}`, role: 'switch', 'aria-checked': String(!!S.music.auto), 'aria-label': 'Play with focus',
+      onclick: (e) => { S.music.auto = !S.music.auto; e.currentTarget.classList.toggle('on', S.music.auto); e.currentTarget.setAttribute('aria-checked', String(S.music.auto)); save(); } });
+    openModal('Focus music', [
+      h('div', { class: 'toggle' }, h('span', {}, 'Play with focus', h('small', {}, 'Starts your last pick when a focus session starts and pauses with it.')), autoSw),
+      h('div', { class: 'mu-add' }, linkIn, h('button', { type: 'button', class: 'btn primary', onclick: add }, icon('plus'), 'Add'), msg),
+      group('Your music', null, S.music.sources || [], true),
+      group('Built-in focus sounds', 'No account needed', MUSIC_PRESETS.filter((x) => x.kind === 'noise')),
+      group('Spotify', 'Full tracks when you’re signed in to Spotify in this browser, otherwise previews', MUSIC_PRESETS.filter((x) => x.kind === 'spotify')),
+      group('YouTube', null, MUSIC_PRESETS.filter((x) => x.kind === 'youtube')),
+    ], [h('button', { type: 'submit', class: 'btn primary' }, 'Done')], { wide: true, focus: false, onSubmit: closeModal });
+  }
+
+  // ---------- GitHub progress ----------
+  // Two sources, combined: commits in your own repos (counted directly, whatever GitHub's contribution
+  // rules say) and GitHub's contribution calendar with today's pull requests and issues (needs a token).
+  const GH_CACHE = 'summit:github-cache';
+  const GH_TOKEN_KEY = 'summit:github';
+  const GHP = { data: null, at: 0, tried: 0, busy: false, err: '' };
+  try { const c = JSON.parse(localStorage.getItem(GH_CACHE)); if (c?.data && !DEMO) { GHP.data = c.data; GHP.at = c.at; } } catch { /* none */ }
+  if (DEMO) {
+    const t0 = today(), days = {};
+    for (let i = 0; i < 364; i++) { const k = addDays(t0, -i); const r = Math.sin(i * 1.7) * 0.5 + 0.5; days[k] = i < 13 ? 1 + Math.round(r * 6) : r > 0.35 ? Math.round(r * 9) : 0; }
+    GHP.data = { logins: 'you', day: t0, days, todayCount: days[t0], commitsToday: 4, restricted: 0, calendar: true, profiles: [{ login: 'you', url: 'https://github.com' }],
+      repos: [{ repo: 'you/summit', url: 'https://github.com', n: 3, last: { msg: 'Add focus music player', url: 'https://github.com', at: Date.now() - 36e5 } }, { repo: 'you/api', url: 'https://github.com', n: 1, last: { msg: 'Fix token refresh', url: 'https://github.com', at: Date.now() - 2 * 36e5 } }],
+      prs: [{ title: 'Payments: retry failed webhooks', url: 'https://github.com', repo: 'you/api', merged: true }], issues: [] };
+    GHP.at = Date.now();
+  }
+  const ghLocalToken = () => { try { return JSON.parse(localStorage.getItem(GH_TOKEN_KEY))?.token || null; } catch { return null; } };
+  const ghToken = () => SY.cfg?.token || ghLocalToken();
+  const ghLogins = () => (S.github?.logins || []).filter(Boolean);
+  async function ghGet(path) {
+    const tk = ghToken();
+    const r = await fetch(`${API}${path}`, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json', ...(tk ? { Authorization: `Bearer ${tk}` } : {}) } });
+    if (!r.ok) throw Object.assign(new Error(r.status === 404 ? 'GitHub user not found.' : r.status === 403 || r.status === 429 ? 'GitHub rate limit reached. It will retry later.' : `GitHub error ${r.status}`), { status: r.status });
+    return r.json();
+  }
+  const GH_QUERY = `query($login:String!,$from:DateTime!,$to:DateTime!,$day:DateTime!){ user(login:$login){ login url avatarUrl
+    calendar: contributionsCollection(from:$from,to:$to){ contributionCalendar{ weeks{ contributionDays{ date contributionCount } } } }
+    today: contributionsCollection(from:$day,to:$to){ restrictedContributionsCount
+      pullRequestContributions(first:10){ nodes{ pullRequest{ title url merged repository{ nameWithOwner } } } }
+      issueContributions(first:10){ nodes{ issue{ title url repository{ nameWithOwner } } } } } } }`;
+  async function ghGraph(variables) {
+    const r = await fetch(`${API}/graphql`, { method: 'POST', cache: 'no-store', headers: { Authorization: `Bearer ${ghToken()}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: GH_QUERY, variables }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.errors) throw Object.assign(new Error(j.errors?.[0]?.message || `GitHub error ${r.status}`), { status: r.status });
+    return j.data;
+  }
+
+  async function refreshGitHub(force) {
+    const logins = ghLogins();
+    if (!logins.length || GHP.busy || DEMO || !navigator.onLine) return;
+    if (!force && Date.now() - GHP.at < 10 * 6e4 && GHP.data?.logins === logins.join(',') && GHP.data?.day === today()) return;
+    if (!force && Date.now() - GHP.tried < 5 * 6e4) return; // back off after a failed attempt
+    GHP.busy = true;
+    GHP.tried = Date.now();
+    const prevToday = GHP.data?.day === today() ? GHP.data.todayCount : null;
+    try {
+      const t = today(), start = parse(t), since = new Date(+start - 29 * 864e5);
+      const scan = {}, repos = new Map(), prs = [], issues = [], profiles = [];
+      let days = {}, restricted = 0, calendar = false;
+      const token = ghToken();
+      for (const login of logins) {
+        const own = await ghGet(`/users/${encodeURIComponent(login)}/repos?type=owner&sort=pushed&per_page=20`);
+        for (const r of own.filter((x) => new Date(x.pushed_at) >= since).slice(0, 8)) {
+          const commits = await ghGet(`/repos/${r.full_name}/commits?since=${since.toISOString()}&per_page=100`);
+          for (const c of commits) {
+            const when = new Date(c.commit?.author?.date || c.commit?.committer?.date);
+            const k = dkey(when);
+            scan[k] = (scan[k] || 0) + 1;
+            if (k !== t) continue;
+            const e = repos.get(r.full_name) || { repo: r.full_name, url: r.html_url, n: 0, last: null };
+            e.n++;
+            if (!e.last || +when > e.last.at) e.last = { msg: (c.commit.message || '').split('\n')[0], url: c.html_url, at: +when };
+            repos.set(r.full_name, e);
+          }
+        }
+        if (token) {
+          const d = await ghGraph({ login, from: new Date(Date.now() - 364 * 864e5).toISOString(), to: new Date().toISOString(), day: start.toISOString() });
+          const u = d?.user;
+          if (!u) continue;
+          calendar = true;
+          profiles.push({ login: u.login, url: u.url });
+          for (const w of u.calendar.contributionCalendar.weeks) for (const x of w.contributionDays) days[x.date] = (days[x.date] || 0) + x.contributionCount;
+          restricted += u.today.restrictedContributionsCount || 0;
+          for (const n of u.today.pullRequestContributions.nodes) if (n?.pullRequest) prs.push({ title: n.pullRequest.title, url: n.pullRequest.url, repo: n.pullRequest.repository.nameWithOwner, merged: n.pullRequest.merged });
+          for (const n of u.today.issueContributions.nodes) if (n?.issue) issues.push({ title: n.issue.title, url: n.issue.url, repo: n.issue.repository.nameWithOwner });
+        } else profiles.push({ login, url: `https://github.com/${login}` });
+      }
+      for (const [k, n] of Object.entries(scan)) days[k] = Math.max(days[k] || 0, n);
+      const commitsToday = [...repos.values()].reduce((a, r) => a + r.n, 0);
+      const data = { logins: logins.join(','), day: t, days, todayCount: Math.max(days[t] || 0, commitsToday), commitsToday, repos: [...repos.values()].sort((a, b) => b.n - a.n), prs, issues, restricted, profiles, calendar };
+      GHP.data = data; GHP.at = Date.now(); GHP.tried = 0; GHP.err = '';
+      try { localStorage.setItem(GH_CACHE, JSON.stringify({ at: GHP.at, data })); } catch { /* full */ }
+      if (prevToday === 0 && data.todayCount > 0) toast('First commit of the day', { sub: 'Code shipped. Keep the chain going.', ic: 'commit', kind: 'remind' });
+    } catch (e) {
+      GHP.err = e.message || 'Could not reach GitHub.';
+    } finally {
+      GHP.busy = false;
+      if (route === 'today' || route === 'reports') { if (isTyping() || !MODAL.hidden || D.active) SY.renderPending = true; else render(); }
+    }
+  }
+  function ghStats() {
+    const d = GHP.data;
+    if (!d) return null;
+    const t = today(), days = d.days || {};
+    let streak = 0;
+    for (let k = days[t] ? t : addDays(t, -1); days[k] > 0; k = addDays(k, -1)) streak++;
+    const keys = Object.keys(days).sort();
+    let longest = 0, run = 0, prev = null;
+    for (const k of keys) { if (days[k] > 0) { run = prev && addDays(prev, 1) === k ? run + 1 : 1; longest = Math.max(longest, run); prev = k; } }
+    const sum = (from, n) => Array.from({ length: n }, (_, i) => days[addDays(from, -i)] || 0).reduce((a, b) => a + b, 0);
+    return { today: d.todayCount, streak, longest, week: sum(t, 7), prevWeek: sum(addDays(t, -7), 7), year: Object.values(days).reduce((a, b) => a + b, 0) };
+  }
+
+  function githubPanel() {
+    const d = GHP.data, st = ghStats();
+    const head = h('div', { class: 'panel-head' }, h('span', { class: 'gh-ic' }, icon('commit')), h('h2', {}, 'GitHub'),
+      h('span', { class: 'sub' }, GHP.busy ? 'Updating…' : GHP.at ? `Updated ${ago(GHP.at)}` : ''),
+      h('div', { class: 'right' },
+        h('button', { class: 'icon-btn sm', 'data-act': 'gh-refresh', title: 'Refresh', 'aria-label': 'Refresh GitHub activity' }, icon('undo')),
+        h('button', { class: 'icon-btn sm', 'data-act': 'github', title: 'GitHub settings', 'aria-label': 'GitHub settings' }, icon('gear'))));
+    if (!d) return h('div', { class: 'panel gh-panel' }, head, h('div', { class: 'empty' }, GHP.err || 'Loading your GitHub activity…'));
+    const items = [
+      ...d.repos.map((r) => h('li', {}, h('span', { class: 'gh-n' }, r.n), h('div', {}, h('a', { href: r.url, target: '_blank', rel: 'noopener' }, r.repo.split('/')[1]), r.last ? h('a', { class: 'muted', href: r.last.url, target: '_blank', rel: 'noopener' }, r.last.msg) : null))),
+      ...d.prs.map((p) => h('li', {}, h('span', { class: `gh-tag${p.merged ? ' merged' : ''}` }, p.merged ? 'Merged' : 'PR'), h('div', {}, h('a', { href: p.url, target: '_blank', rel: 'noopener' }, p.title), h('span', { class: 'muted' }, p.repo)))),
+      ...d.issues.map((x) => h('li', {}, h('span', { class: 'gh-tag issue' }, 'Issue'), h('div', {}, h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.title), h('span', { class: 'muted' }, x.repo)))),
+    ];
+    return h('div', { class: 'panel gh-panel' }, head,
+      h('div', { class: 'gh-stats' },
+        h('div', {}, h('b', {}, st.today), h('span', {}, 'today')),
+        h('div', { class: st.streak ? 'flame' : '' }, h('b', {}, st.streak), h('span', {}, 'day streak')),
+        h('div', {}, h('b', {}, st.week), h('span', {}, 'last 7 days'))),
+      items.length ? h('ul', { class: 'gh-list' }, items)
+        : h('div', { class: 'gh-empty' }, 'Nothing pushed yet today. Ship one small thing.'),
+      d.restricted ? h('div', { class: 'gh-note' }, `+${d.restricted} private contribution${d.restricted === 1 ? '' : 's'} today`) : null,
+      GHP.err ? h('div', { class: 'gh-note err' }, GHP.err) : null);
+  }
+  function githubReport() {
+    const d = GHP.data, st = ghStats();
+    if (!ghLogins().length) {
+      return h('div', { class: 'panel gh-cta' }, h('span', { class: 'n-ic' }, icon('commit')),
+        h('div', {}, h('b', {}, 'Track your coding next to your tasks'), h('p', {}, 'Connect GitHub to see commits, pull requests and your coding streak here and on My Day.')),
+        h('button', { class: 'btn primary sm', 'data-act': 'github' }, 'Connect GitHub'));
+    }
+    if (!d) return githubPanel();
+    const t = today(), start = addDays(mondayOf(t), -7 * 52);
+    const max = Math.max(1, ...Object.values(d.days));
+    const cells = Array.from({ length: 53 * 7 }, (_, i) => {
+      const k = addDays(start, i), n = d.days[k] || 0;
+      const l = k > t ? -1 : n === 0 ? 0 : n <= max * 0.25 ? 1 : n <= max * 0.5 ? 2 : n <= max * 0.75 ? 3 : 4;
+      return h('i', { 'data-l': l, class: k === t ? 't' : '', title: `${dateLabel(k)}: ${n} contribution${n === 1 ? '' : 's'}`, style: l < 0 ? { visibility: 'hidden' } : null });
+    });
+    const delta = st.week - st.prevWeek;
+    return h('div', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('span', { class: 'gh-ic' }, icon('commit')), h('h2', {}, 'GitHub activity'), h('span', { class: 'sub' }, d.profiles.map((p) => p.login).join(' + ')),
+        h('div', { class: 'right' }, h('button', { class: 'icon-btn sm', 'data-act': 'gh-refresh', title: 'Refresh', 'aria-label': 'Refresh GitHub activity' }, icon('undo')), h('button', { class: 'icon-btn sm', 'data-act': 'github', title: 'GitHub settings', 'aria-label': 'GitHub settings' }, icon('gear')))),
+      h('div', { class: 'gh-kpis' },
+        h('div', {}, h('b', {}, st.today), h('span', {}, 'Today')),
+        h('div', {}, h('b', {}, st.week), h('span', {}, delta ? `Last 7 days · ${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)}` : 'Last 7 days')),
+        h('div', { class: st.streak ? 'flame' : '' }, h('b', {}, `${st.streak}d`), h('span', {}, 'Current streak')),
+        h('div', {}, h('b', {}, `${st.longest}d`), h('span', {}, 'Longest streak')),
+        h('div', {}, h('b', {}, st.year), h('span', {}, d.calendar ? 'Past year' : 'Last 30 days'))),
+      h('div', { class: 'gh-cal' }, cells),
+      !d.calendar ? h('div', { class: 'gh-note' }, 'Showing commits in your own repos for the last 30 days. Turn on Sync (or add a token in GitHub settings) for your full contribution calendar, pull requests and issues.') : null,
+      GHP.err ? h('div', { class: 'gh-note err' }, GHP.err) : null);
+  }
+
+  function openGitHub() {
+    const has = ghLogins().length > 0;
+    const loginsIn = h('input', { class: 'input', value: (has ? ghLogins() : [SY.cfg?.login].filter(Boolean)).join(', '), placeholder: 'your-username, another-account', autocomplete: 'off', spellcheck: 'false' });
+    const tokenIn = SY.cfg ? null : h('input', { class: 'input mono', type: 'password', placeholder: ghLocalToken() ? 'Token saved · paste to replace' : 'Optional: ghp_…', autocomplete: 'off' });
+    const err = h('div', { class: 'callout', hidden: true });
+    const btn = h('button', { type: 'submit', class: 'btn primary' }, has ? 'Save' : 'Connect');
+    openModal('GitHub progress', [
+      h('p', { class: 'sync-intro' }, 'See today’s commits, pull requests and your coding streak on My Day and in Reports, next to your tasks.'),
+      row('GitHub usernames', loginsIn, 'Add every account you commit from, separated by commas. Commits count for the account linked to the email they were made with.'),
+      SY.cfg
+        ? h('div', { class: 'callout ok' }, icon('check'), `Uses your sync token (${SY.cfg.login}) for the contribution calendar, pull requests and issues.`)
+        : row('Token (optional)', tokenIn, h('span', {}, 'Without one, Summit counts commits in your own public repos. With one, it also shows your contribution calendar, pull requests and issues. ', h('a', { href: 'https://github.com/settings/tokens/new?description=Summit%20GitHub%20progress', target: '_blank', rel: 'noopener', style: { color: 'var(--accent-2)' } }, 'Create one'), ' (no boxes need ticking).')),
+      err,
+    ], [
+      has ? h('button', { type: 'button', class: 'btn danger', style: { marginRight: 'auto' }, onclick: () => {
+        S.github.logins = []; save(); GHP.data = null; GHP.at = 0; localStorage.removeItem(GH_CACHE); localStorage.removeItem(GH_TOKEN_KEY); closeModal(); render();
+      } }, 'Disconnect') : null,
+      h('button', { type: 'button', class: 'btn ghost', onclick: closeModal }, 'Cancel'),
+      btn,
+    ], { focus: true, onSubmit: async () => {
+      const logins = [...new Set(loginsIn.value.split(/[\s,]+/).map((x) => x.trim().replace(/^@/, '')).filter(Boolean))].slice(0, 4);
+      if (!logins.length) { loginsIn.focus(); return; }
+      btn.disabled = true; btn.textContent = 'Checking…'; err.hidden = true;
+      if (tokenIn?.value.trim()) localStorage.setItem(GH_TOKEN_KEY, JSON.stringify({ token: tokenIn.value.trim() }));
+      try {
+        for (const l of logins) await ghGet(`/users/${encodeURIComponent(l)}`);
+        S.github = { ...(S.github || {}), logins };
+        save(); closeModal();
+        GHP.at = 0;
+        toast('GitHub connected', { sub: `Tracking ${logins.join(' + ')}.`, ic: 'commit' });
+        refreshGitHub(true);
+        render();
+      } catch (e) {
+        err.hidden = false;
+        err.replaceChildren(icon('bell'), e.status === 404 ? 'One of those usernames doesn’t exist on GitHub.' : e.message);
+        btn.disabled = false; btn.textContent = has ? 'Save' : 'Connect';
+      }
+    } });
+  }
 
   // ---------- theme ----------
   function applyTheme() {
@@ -2366,12 +2807,15 @@
       { label: 'Daily review', ic: 'sunset', kbd: 'R', run: openReview },
       { label: 'Calendar & nudges', ic: 'bell', run: openNudges },
       { label: 'Sync across devices', ic: 'cloud', run: openSync },
+      { label: 'Focus music', ic: 'music', run: openMusic },
+      MUS.playing ? { label: 'Pause music', ic: 'pause', run: musicPause } : MUS.src ? { label: 'Play music', ic: 'play', run: musicPlay } : null,
+      { label: 'GitHub progress', ic: 'commit', run: openGitHub },
       { label: 'Configure board columns', ic: 'board', run: () => openConfigure() },
       { label: 'New project', ic: 'folder', run: () => openProject() },
       { label: 'Toggle light / dark theme', ic: 'moon', run: toggleTheme },
       { label: 'Settings', ic: 'gear', run: openSettings },
       { label: 'Export backup', ic: 'download', run: exportData },
-    ].filter((c) => !q || c.label.toLowerCase().includes(q));
+    ].filter((c) => c && (!q || c.label.toLowerCase().includes(q)));
     const tasks = (q
       ? S.tasks.filter((t) => t.title.toLowerCase().includes(q) || keyOf(t).toLowerCase().includes(q) || t.desc.toLowerCase().includes(q) || t.labels.some((l) => l.includes(q)))
       : S.tasks.slice().sort((a, b) => b.updatedAt - a.updatedAt)
@@ -2604,6 +3048,7 @@
     }
     f.endAt = Date.now() + f.left * 1000;
     save(); renderFocus(); unlockAudio();
+    musicForFocus(true);
   }
   function pauseFocus() {
     const f = S.timer;
@@ -2611,6 +3056,7 @@
     f.left = Math.max(0, Math.round((f.endAt - Date.now()) / 1000));
     f.endAt = null;
     save(); renderFocus(); setTitle();
+    musicForFocus(false);
   }
   function logFocus(f, secs) {
     const min = Math.round(secs / 60);
@@ -2626,12 +3072,14 @@
     const left = f.endAt ? Math.max(0, (f.endAt - Date.now()) / 1000) : f.left;
     const min = f.ready ? 0 : logFocus(f, f.total - left);
     S.timer = null;
+    musicForFocus(false);
     save(); renderFocus(); setTitle(); render();
     if (!silent && min) toast(`Logged ${fmtDur(min)} of focus`, { ic: 'target' });
   }
   function finishFocus() {
     const f = S.timer;
     S.timer = null;
+    musicForFocus(false);
     const min = logFocus(f, f.total);
     save(); renderFocus(); setTitle(); render();
     const t = byId(f.id);
@@ -2656,6 +3104,7 @@
   function renderFocus() {
     const f = S.timer;
     FOCUS.hidden = !f || !DEEP.hidden;
+    document.body.classList.toggle('focus-on', !FOCUS.hidden);
     renderDock();
     renderDeep();
     if (!f) return;
@@ -2664,6 +3113,7 @@
     FOCUS.replaceChildren(...[
       h('div', { class: 'focus-top' }, h('span', { class: 'pulse' }), f.ready ? 'Ready to focus' : f.endAt ? 'Focusing' : 'Paused',
         h('span', { class: 'right' },
+          h('button', { class: `icon-btn sm${MUS.playing ? ' on-air' : ''}`, title: 'Focus music', 'aria-label': 'Focus music', onclick: openMusic }, icon('music')),
           h('button', { class: 'icon-btn sm', title: 'Deep work: full screen', 'aria-label': 'Open deep work mode', onclick: openDeep }, icon('expand')),
           h('button', { class: 'icon-btn sm', title: 'Stop and log time', 'aria-label': 'Stop focus', onclick: () => stopFocus(false) }, icon('x')))),
       h('div', { class: 'focus-task', title: t?.title || '' }, t ? t.title : 'Task'),
@@ -2716,7 +3166,9 @@
       h('div', { class: 'deep-glow', 'aria-hidden': 'true' }),
       h('div', { class: 'deep-top' },
         h('span', { class: `deep-state${f.endAt ? ' live' : ''}` }, h('span', { class: 'pulse' }), f.ready ? 'Ready' : f.endAt ? 'Deep work' : 'Paused'),
-        h('button', { class: 'icon-btn', onclick: closeDeep, 'aria-label': 'Exit deep work', title: 'Exit (Esc)' }, icon('x'))),
+        h('div', { class: 'deep-tools' },
+          h('button', { class: 'btn ghost sm', onclick: openMusic }, icon('music'), MUS.src ? MUS.src.title : 'Add music'),
+          h('button', { class: 'icon-btn', onclick: closeDeep, 'aria-label': 'Exit deep work', title: 'Exit (Esc)' }, icon('x')))),
       h('div', { class: 'deep-mid' },
         t ? h('div', { class: 'deep-key' }, h('span', { class: 'type-ic', style: { '--c': colorOf(t) } }, icon('check')), keyOf(t), proj(t.project) ? ` · ${proj(t.project).name}` : '') : null,
         h('h2', { class: 'deep-title' }, t?.title || 'Focus'),
@@ -2730,7 +3182,7 @@
             h('button', { class: `check${s.done ? ' on' : ''}`, 'aria-label': s.done ? 'Mark subtask not done' : 'Mark subtask done',
               onclick: (e) => { if (!s.done) { const r = e.currentTarget.getBoundingClientRect(); burst(r.left + 9, r.top + 9, ''); } update(t.id, { subs: t.subs.map((x) => (x.id === s.id ? { ...x, done: !x.done } : x)) }, { log: false }); renderDeep(); } }, icon('check')),
             h('span', {}, s.t))))) : null),
-      deepQuote ? quoteFig(deepQuote, 'deep-quote') : null);
+      deepQuote ? quoteFig(deepQuote, 'deep-quote') : h('span'));
     tickFocus();
   }
 
@@ -2886,6 +3338,10 @@
     'close-drawer': closeDrawer,
     compose: (el) => openComposer(el.dataset.status),
     sync: openSync,
+    music: openMusic,
+    github: openGitHub,
+    'gh-refresh': () => refreshGitHub(true).then(() => {}),
+    'go-reports': () => go('reports'),
     'dock-toggle': () => { S.settings.dockMin = !S.settings.dockMin; save(); renderDock(); },
     pace: () => go('today'),
     'col-menu': (el) => colMenu(el.dataset.id, el),
@@ -2979,6 +3435,7 @@
   function demoState() {
     const s = fresh();
     s.settings.theme = new URLSearchParams(location.search).get('theme') || 'dark';
+    s.github = { logins: ['you'] };
     const t = today();
     const at = (days, hours = 12) => parse(addDays(t, days)).getTime() + hours * 36e5;
     const mk = (title, p = {}) => {

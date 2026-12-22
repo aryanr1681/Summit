@@ -82,6 +82,25 @@ python3 -m http.server 8849
 
 To try it with sample data without touching your own, open `http://localhost:8849/?demo` (add `&theme=light` for the light theme).
 
+## Focus music
+
+Open **Focus music** (sidebar, the ♫ button on the dock, the focus timer or Deep work) and pick something:
+
+- **Built-in focus sounds:** brown, pink and white noise, generated in the browser. No account, works offline.
+- **Spotify:** Deep Focus, lofi beats, Brain Food and Peaceful Piano, or paste any Spotify playlist, album, track or podcast link. Full tracks play when you're signed in to Spotify in that browser; otherwise Spotify plays previews.
+- **YouTube / YouTube Music:** Lofi Girl's lofi and synthwave radios, or paste any YouTube, youtu.be or music.youtube.com link (videos and playlists).
+
+With **Play with focus** on, your last pick starts when a focus session starts and pauses with it. The player floats bottom-left, can be shrunk to a slim bar, and stays on screen in Deep work. Links you add are saved and sync across devices.
+
+## GitHub progress
+
+Open **GitHub progress** and enter every username you commit from (for example a personal and a school account). Summit then shows:
+
+- On **My Day**: commits today per repo with the latest message, today's pull requests and issues, your coding streak, and a chip in the progress card.
+- In **Reports**: today, the last 7 days against the week before, current and longest streak, and a year-long contribution calendar.
+
+Summit counts commits in your own repos directly, so work shows up even when GitHub's profile graph doesn't count it (for example, commits made with an email linked to a different account). With Sync turned on, it reuses that token to add GitHub's full contribution calendar, pull requests and issues; without it, you can add a token in GitHub settings or use public data only. It refreshes every 15 minutes and when you come back to Summit.
+
 ## Sync across devices
 
 Summit can keep the same tasks on every browser and device through a secret gist on your GitHub account. No server is involved.
