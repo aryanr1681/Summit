@@ -37,13 +37,12 @@ Google Calendar uses your own default notification settings for imported events;
 
 ## Look
 
-Soft light and purple spark streams (slow comets trailing glittering violet dust, with twinkling star flares) drift behind frosted-glass panels, and a large quote fades in and out in the background every 40 seconds. My Day opens with a quote of the day (press shuffle for another). Quotes live in `js/quotes.js`. Turn the motion off in Settings → *Background motion & quotes* (it also stays still if your system asks for reduced motion).
+Soft light and a calm field of tiny stars (each slowly fading in, glowing and fading out, a few with a faint glint) sit behind frosted-glass panels, and a large quote fades in and out in the background every 40 seconds. My Day opens with a quote of the day (press shuffle for another). Quotes live in `js/quotes.js`. Turn the motion off in Settings → *Background motion & quotes* (it also stays still if your system asks for reduced motion).
 
 - **Now dock:** a floating bar at the bottom of every screen shows the one thing to do right now (the task scheduled now, what's up next, or your top priority) with **Focus** and **Done** buttons. Minimize it to a small orb. Press `F` to start focusing on it.
 - **Pace meter:** the pill in the top bar shows how much of your workday (planning time → review time) is left and whether you're ahead, on pace or behind. The thin bar under it compares time gone with work done.
 - **Deep work:** in the focus timer, press ⤢ to go full screen with just the task, a big countdown, its subtasks and a quote. Esc leaves.
-- **Hover sparks:** moving over buttons, cards and rows throws off glowing purple sparks with star glints; finishing a task bursts them, and on phones a tap sparkles. Turn them off in Settings → *Hover sparks*.
-- Cards also light up under your cursor.
+- Cards light up softly under your cursor, and finishing a task floats a small “+1”.
 
 ## Tasks
 

@@ -167,7 +167,7 @@
   const DURS = [15, 30, 45, 60, 90, 120, 180, 240];
   const REMINDS = [[-1, 'No reminder'], [0, 'At start time'], [5, '5 min before'], [10, '10 min before'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before']];
 
-  const defaultSettings = () => ({ theme: 'system', clock: '12', dayStart: 7, dayEnd: 23, remind: 10, dur: 30, focusMin: 25, notify: false, sound: true, ambient: true, sparkle: true, rituals: true, planTime: '09:00', reviewTime: '18:00', missed: true });
+  const defaultSettings = () => ({ theme: 'system', clock: '12', dayStart: 7, dayEnd: 23, remind: 10, dur: 30, focusMin: 25, notify: false, sound: true, ambient: true, rituals: true, planTime: '09:00', reviewTime: '18:00', missed: true });
   const defaultProjects = () => [
     { id: 'p-work', name: 'Work', key: 'WRK', color: COLORS[0] },
     { id: 'p-personal', name: 'Personal', key: 'PER', color: COLORS[1] },
@@ -1521,8 +1521,6 @@
     const soundSw = sw(soundOn, (b) => { soundOn = !soundOn; b.classList.toggle('on', soundOn); b.setAttribute('aria-checked', String(soundOn)); });
     let ambientOn = s.ambient;
     const ambientSw = sw(ambientOn, (b) => { ambientOn = !ambientOn; b.classList.toggle('on', ambientOn); b.setAttribute('aria-checked', String(ambientOn)); });
-    let sparkleOn = s.sparkle !== false;
-    const sparkleSw = sw(sparkleOn, (b) => { sparkleOn = !sparkleOn; b.classList.toggle('on', sparkleOn); b.setAttribute('aria-checked', String(sparkleOn)); });
     const fileIn = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: (e) => importFile(e.target.files[0]) });
 
     openModal('Settings', [
@@ -1532,8 +1530,7 @@
       row('Focus session length', f.focusMin),
       h('div', { class: 'toggle' }, h('span', {}, 'Desktop notifications', h('small', {}, 'Reminders pop up even when Summit is in the background. Summit has to be open in a tab or as an installed app.')), notifySw),
       h('div', { class: 'toggle' }, h('span', {}, 'Sounds', h('small', {}, 'A soft chime for reminders and when a focus session ends.')), soundSw),
-      h('div', { class: 'toggle' }, h('span', {}, 'Background motion & quotes', h('small', {}, 'Drifting light, purple spark trails and motivational quotes behind the app.')), ambientSw),
-      h('div', { class: 'toggle' }, h('span', {}, 'Hover sparks', h('small', {}, 'Purple sparks follow your cursor over buttons and cards, and burst when you finish a task.')), sparkleSw),
+      h('div', { class: 'toggle' }, h('span', {}, 'Background motion & quotes', h('small', {}, 'Drifting light, softly twinkling stars and motivational quotes behind the app.')), ambientSw),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
         h('button', { type: 'button', class: 'btn sm', onclick: openNudges }, icon('bell'), 'Calendar, rituals & nudges…'),
         h('button', { type: 'button', class: 'btn sm', onclick: openSync }, icon('cloud'), SY.cfg ? 'Sync: on' : 'Sync across devices…')),
@@ -1555,7 +1552,7 @@
     ], { onSubmit: () => {
       let start = +f.dayStart.value, end = +f.dayEnd.value;
       if (end <= start) end = Math.min(24, start + 1);
-      Object.assign(S.settings, { theme: f.theme.value, clock: f.clock.value, dayStart: start, dayEnd: end, remind: +f.remind.value, dur: +f.dur.value, focusMin: +f.focusMin.value, notify: notifyOn, sound: soundOn, ambient: ambientOn, sparkle: sparkleOn });
+      Object.assign(S.settings, { theme: f.theme.value, clock: f.clock.value, dayStart: start, dayEnd: end, remind: +f.remind.value, dur: +f.dur.value, focusMin: +f.focusMin.value, notify: notifyOn, sound: soundOn, ambient: ambientOn });
       applyTheme(); setAmbient(false); sparks(); save(); closeModal(); render();
     } });
   }
@@ -2033,11 +2030,7 @@
   }
   function renderHud() { renderPace(); renderDock(); }
 
-  // ---------- purple sparks ----------
-  // Background: a few slow comets drift across the page shedding glittering violet dust, and stars twinkle.
-  // Foreground: moving over anything clickable throws off sparks; finishing a task bursts them.
-  const VIOLET = ['176,140,255', '150,110,255', '205,160,255', '125,95,255', '230,205,255', '190,120,255'];
-  const pickViolet = () => VIOLET[Math.floor(Math.random() * VIOLET.length)];
+  // ---------- background stars ----------
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   // A soft glow with a four-point star across it, like a lens glint.
   function flare(ctx, x, y, size, c, a) {
@@ -2075,150 +2068,81 @@
   }
   const dot = (ctx, x, y, size, c) => ctx.drawImage(sprite(c), x - size / 2, y - size / 2, size, size);
 
-  const SPARK = { c: $('#sparks'), raf: 0, last: 0, dpr: 1, p: [], comets: [], stars: [] };
+  // Background stars: a calm field of tiny stars all over the page. Each one slowly fades in, glows for a
+  // few seconds, fades out and reappears somewhere else; a few brighter ones show a faint glint at their peak.
+  const STARS = { c: $('#sparks'), raf: 0, last: 0, dpr: 1, list: [] };
+  const STAR_TINT = { dark: ['255,255,255', '232,224,255', '210,196,255', '190,172,255'], light: ['124,108,255', '140,118,235', '110,96,220', '160,140,245'] };
+  const smooth = (x) => x * x * (3 - 2 * x);
+  function newStar(W, H, delay) {
+    const big = Math.random() < 0.07;
+    return {
+      x: Math.random() * W, y: Math.random() * H, big, tint: Math.floor(Math.random() * 4),
+      r: big ? 1.3 + Math.random() * 0.7 : 0.55 + Math.random() * 0.8,
+      peak: big ? 0.6 + Math.random() * 0.25 : 0.22 + Math.random() * 0.4,
+      rise: 2500 + Math.random() * 3500, hold: 1500 + Math.random() * 5000, fall: 3000 + Math.random() * 4500,
+      vx: (Math.random() - 0.5) * 0.0016, vy: -(0.0015 + Math.random() * 0.004), tw: Math.random() * 6.28, t: -delay,
+    };
+  }
   function sparks() {
-    const c = SPARK.c;
+    const c = STARS.c;
     if (!c) return;
-    cancelAnimationFrame(SPARK.raf);
+    cancelAnimationFrame(STARS.raf);
     const ctx = c.getContext('2d');
-    if (!S.settings.ambient || reducedMotion()) { ctx.clearRect(0, 0, c.width, c.height); return; }
-    SPARK.dpr = Math.min(devicePixelRatio || 1, 1.5);
+    if (!S.settings.ambient) { ctx.clearRect(0, 0, c.width, c.height); return; }
+    const dpr = (STARS.dpr = Math.min(devicePixelRatio || 1, 2));
     const W = innerWidth, H = innerHeight;
-    c.width = W * SPARK.dpr; c.height = H * SPARK.dpr;
-    const area = W * H;
-    SPARK.comets = Array.from({ length: area > 1.1e6 ? 4 : area > 4e5 ? 3 : 2 }, (_, i) => ({
-      ph: Math.random() * 100, sp: 0.000055 + Math.random() * 0.00005, cx: 0.2 + 0.6 * Math.random(), cy: 0.25 + 0.5 * Math.random(),
-      ax: 0.32 + Math.random() * 0.2, ay: 0.25 + Math.random() * 0.2, f1: 0.8 + Math.random() * 0.7, f2: 1.1 + Math.random() * 0.9, o: i * 1.7, px: null, py: null,
-    }));
-    SPARK.stars = Array.from({ length: Math.round(clamp(area / 55000, 8, 28)) }, () => ({ x: Math.random() * W, y: Math.random() * H, r: 0.7 + Math.random() * 1.3, ph: Math.random() * 6.28, sp: 0.4 + Math.random() * 1.2, c: pickViolet() }));
-    SPARK.p = [];
+    c.width = W * dpr; c.height = H * dpr;
     const light = document.documentElement.dataset.theme === 'light';
-    const frame = (now) => {
-      SPARK.raf = requestAnimationFrame(frame);
-      if (document.hidden || now - SPARK.last < 33) return;
-      const dt = Math.min(66, SPARK.last ? now - SPARK.last : 33);
-      SPARK.last = now;
-      ctx.setTransform(SPARK.dpr, 0, 0, SPARK.dpr, 0, 0);
+    const tints = light ? STAR_TINT.light : STAR_TINT.dark;
+    STARS.list = Array.from({ length: Math.round(clamp((W * H) / 7000, 70, 230)) }, () => {
+      const s = newStar(W, H, 0);
+      s.t = Math.random() * (s.rise + s.hold + s.fall); // start mid-cycle so the field is already there
+      return s;
+    });
+    const draw = (dt) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
       ctx.globalCompositeOperation = light ? 'source-over' : 'lighter';
-      for (const k of SPARK.comets) {
-        k.ph += k.sp * dt;
-        const x = (k.cx + Math.sin(k.ph * k.f1 + k.o) * k.ax) * W;
-        const y = (k.cy + Math.sin(k.ph * k.f2 + k.o * 0.6) * k.ay) * H;
-        if (k.px != null) {
-          const vx = x - k.px, vy = y - k.py, sp = Math.hypot(vx, vy) || 1, ux = -vx / sp, uy = -vy / sp;
-          // several arms fan out behind the comet and curl as they age, like the streams of a sparkler
-          for (const arm of [-0.9, -0.45, 0, 0.45, 0.9]) {
-            const ang = Math.atan2(uy, ux) + arm + (Math.random() - 0.5) * 0.5;
-            for (let i = 0; i < 2; i++) {
-              const v = 0.25 + Math.random() * 0.55;
-              SPARK.p.push({ x: k.px + vx * Math.random(), y: k.py + vy * Math.random(), vx: Math.cos(ang) * v, vy: Math.sin(ang) * v,
-                curl: (arm || (Math.random() - 0.5)) * 0.0009 + (Math.random() - 0.5) * 0.0006,
-                life: 0, max: 1400 + Math.random() * 2200, r: 0.7 + Math.random() * 1.5, c: pickViolet(), tw: Math.random() * 6 });
-            }
-          }
-          if (Math.random() < 0.07) SPARK.p.push({ x: k.px, y: k.py, vx: ux * 0.3 + (Math.random() - 0.5) * 0.3, vy: uy * 0.3 + (Math.random() - 0.5) * 0.3, curl: 0, life: 0, max: 2600, r: 1.5 + Math.random() * 1.2, c: '235,215,255', star: true });
+      for (let i = 0; i < STARS.list.length; i++) {
+        let s = STARS.list[i];
+        s.t += dt;
+        if (s.t > s.rise + s.hold + s.fall) s = STARS.list[i] = newStar(W, H, Math.random() * 5000);
+        if (s.t < 0) continue;
+        s.x += s.vx * dt; s.y += s.vy * dt;
+        const k = s.t < s.rise ? smooth(s.t / s.rise) : s.t < s.rise + s.hold ? 1 : 1 - smooth((s.t - s.rise - s.hold) / s.fall);
+        const a = k * s.peak * (0.88 + 0.12 * Math.sin(s.t * 0.003 + s.tw)) * (light ? 0.7 : 1);
+        if (a < 0.01) continue;
+        const col = tints[s.tint];
+        if (s.big) {
+          ctx.globalAlpha = a * 0.8;
+          dot(ctx, s.x, s.y, s.r * 8, col);
+          if (k > 0.75) flare(ctx, s.x, s.y, s.r * 0.8, col, (k - 0.75) * 4 * a * 0.55);
+        } else if (s.r > 1) {
+          ctx.globalAlpha = a;
+          dot(ctx, s.x, s.y, s.r * 5, col); // a soft little glow for the medium ones
+        } else {
+          ctx.globalAlpha = a;
+          ctx.fillStyle = `rgb(${col})`;
+          ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.283); ctx.fill();
         }
-        k.px = x; k.py = y;
-        const haze = ctx.createRadialGradient(x, y, 0, x, y, 90);
-        haze.addColorStop(0, `rgba(140,100,255,${light ? 0.08 : 0.16})`); haze.addColorStop(1, 'rgba(140,100,255,0)');
-        ctx.globalAlpha = 1; ctx.fillStyle = haze; ctx.beginPath(); ctx.arc(x, y, 90, 0, 6.283); ctx.fill();
-        flare(ctx, x, y, 3.2, '225,205,255', light ? 0.6 : 1);
-      }
-      if (SPARK.p.length > 1500) SPARK.p.splice(0, SPARK.p.length - 1500);
-      for (let i = SPARK.p.length - 1; i >= 0; i--) {
-        const p = SPARK.p[i];
-        p.life += dt;
-        if (p.life > p.max) { SPARK.p.splice(i, 1); continue; }
-        if (p.curl) { const c0 = Math.cos(p.curl * dt), s0 = Math.sin(p.curl * dt), nx = p.vx * c0 - p.vy * s0; p.vy = p.vx * s0 + p.vy * c0; p.vx = nx; }
-        p.x += (p.vx * dt) / 16; p.y += (p.vy * dt) / 16;
-        p.vx *= 0.994; p.vy *= 0.994;
-        const a = 1 - p.life / p.max;
-        if (p.star) { flare(ctx, p.x, p.y, p.r * (0.5 + a), p.c, a * (light ? 0.6 : 1)); continue; }
-        ctx.globalAlpha = a * (0.55 + 0.45 * Math.sin(p.life * 0.012 + p.tw)) * (light ? 0.5 : 0.95);
-        dot(ctx, p.x, p.y, p.r * 5, p.c);
-      }
-      for (const s of SPARK.stars) {
-        s.ph += (s.sp * dt) / 1000;
-        const a = Math.sin(s.ph);
-        if (a > 0.05) flare(ctx, s.x, s.y, s.r * 1.6 * a, s.c, a * (light ? 0.45 : 0.75));
       }
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     };
-    SPARK.raf = requestAnimationFrame(frame);
+    if (reducedMotion()) { STARS.list.forEach((s) => { s.t = s.rise; }); draw(0); return; } // a still, quiet field
+    const frame = (now) => {
+      STARS.raf = requestAnimationFrame(frame);
+      if (document.hidden || now - STARS.last < 40) return;
+      const dt = Math.min(100, STARS.last ? now - STARS.last : 40);
+      STARS.last = now;
+      draw(dt);
+    };
+    STARS.raf = requestAnimationFrame(frame);
   }
-
-  // Foreground sparks: a canvas on top of everything that only animates while sparks are alive.
-  const FX = { c: null, ctx: null, p: [], raf: 0, last: 0, lastEmit: 0, hoverEl: null, dpr: 1 };
-  const HOVERABLE = 'button, a, input, select, textarea, label, .jcard, .row, .wcard, .tl-block, .chip, .mu-tile, .kpi, .stat, [data-open], [data-act]';
-  const fxAllowed = () => S.settings.sparkle !== false && !reducedMotion();
-  function fxSize() {
-    if (!FX.c) return;
-    FX.dpr = Math.min(devicePixelRatio || 1, 2);
-    FX.c.width = innerWidth * FX.dpr; FX.c.height = innerHeight * FX.dpr;
-  }
-  function fxEnsure() {
-    if (FX.c) return;
-    FX.c = h('canvas', { class: 'fx-canvas', 'aria-hidden': 'true' });
-    document.body.append(FX.c);
-    FX.ctx = FX.c.getContext('2d');
-    fxSize();
-  }
-  function fxEmit(x, y, n, power = 1, glint = false) {
-    if (!fxAllowed()) return;
-    fxEnsure();
-    for (let i = 0; i < n; i++) {
-      const a = Math.random() * 6.283, s = (0.4 + Math.random() * 1.9) * power;
-      FX.p.push({ x, y, px: x, py: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 0.5 * power, life: 0, max: 500 + Math.random() * 800, r: 1 + Math.random() * 1.6, c: pickViolet(), curl: (Math.random() - 0.5) * 0.006 });
-    }
-    if (glint) FX.p.push({ x, y, px: x, py: y, vx: (Math.random() - 0.5) * 0.4, vy: -0.25, life: 0, max: 650, r: 2.4, c: '235,215,255', star: true });
-    if (FX.p.length > 900) FX.p.splice(0, FX.p.length - 900);
-    if (!FX.raf) FX.raf = requestAnimationFrame(fxFrame);
-  }
-  function fxFrame(now) {
-    const dt = Math.min(48, FX.last ? now - FX.last : 16);
-    FX.last = now;
-    const ctx = FX.ctx, light = document.documentElement.dataset.theme === 'light';
-    ctx.setTransform(FX.dpr, 0, 0, FX.dpr, 0, 0);
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
-    ctx.globalCompositeOperation = light ? 'source-over' : 'lighter';
-    ctx.lineCap = 'round';
-    for (let i = FX.p.length - 1; i >= 0; i--) {
-      const p = FX.p[i];
-      p.life += dt;
-      if (p.life > p.max) { FX.p.splice(i, 1); continue; }
-      p.px = p.x; p.py = p.y;
-      if (p.curl) { const c0 = Math.cos(p.curl * dt), s0 = Math.sin(p.curl * dt), nx = p.vx * c0 - p.vy * s0; p.vy = p.vx * s0 + p.vy * c0; p.vx = nx; }
-      p.x += (p.vx * dt) / 16; p.y += (p.vy * dt) / 16;
-      p.vx *= 0.968; p.vy = p.vy * 0.968 + (0.022 * dt) / 16;
-      const a = 1 - p.life / p.max;
-      if (p.star) { flare(ctx, p.x, p.y, p.r * (0.5 + a), p.c, a); continue; }
-      ctx.globalAlpha = a * (light ? 0.7 : 0.9);
-      ctx.strokeStyle = `rgb(${p.c})`;
-      ctx.lineWidth = p.r * 0.8;
-      ctx.beginPath(); ctx.moveTo(p.px - (p.x - p.px) * 2, p.py - (p.y - p.py) * 2); ctx.lineTo(p.x + 0.01, p.y); ctx.stroke();
-      ctx.globalAlpha = a * (light ? 0.75 : 1);
-      dot(ctx, p.x, p.y, p.r * 6, p.c);
-    }
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-    if (FX.p.length) FX.raf = requestAnimationFrame(fxFrame);
-    else { FX.raf = 0; FX.last = 0; ctx.clearRect(0, 0, innerWidth, innerHeight); }
-  }
-  document.addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'mouse' || D.active || !fxAllowed()) return;
-    const el = e.target.closest?.(HOVERABLE);
-    if (el !== FX.hoverEl) { FX.hoverEl = el; if (el) fxEmit(e.clientX, e.clientY, 16, 1.25, true); }
-    const now = performance.now();
-    if (now - FX.lastEmit < (el ? 16 : 40)) return;
-    FX.lastEmit = now;
-    fxEmit(e.clientX, e.clientY, el ? 4 : 1, el ? 0.8 : 0.45, !!el && Math.random() < 0.14);
-  }, { passive: true });
-  document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') fxEmit(e.clientX, e.clientY, 14, 1.2, true); }, { passive: true });
 
   let resizeT = 0;
-  addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { sparks(); fxSize(); }, 250); });
+  addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(sparks, 250); });
+
 
 
   // A soft light that follows the cursor across cards and panels.
@@ -2242,8 +2166,6 @@
   const CHEERS = ['+1', '+1', '+1', 'Nice', 'Boom', 'Crushed it', 'Keep going'];
   function burst(x, y, text) {
     if (reducedMotion()) return;
-    fxEmit(x, y, 38, 2.4, true);
-    setTimeout(() => fxEmit(x, y, 14, 1.4, true), 90);
     const label = text ?? CHEERS[Math.floor(Math.random() * CHEERS.length)];
     if (!label) return;
     const t = h('span', { class: 'burst-t', style: { left: `${x}px`, top: `${y}px` } }, label);
