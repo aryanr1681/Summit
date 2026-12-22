@@ -167,7 +167,7 @@
   const DURS = [15, 30, 45, 60, 90, 120, 180, 240];
   const REMINDS = [[-1, 'No reminder'], [0, 'At start time'], [5, '5 min before'], [10, '10 min before'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before']];
 
-  const defaultSettings = () => ({ theme: 'system', clock: '12', dayStart: 7, dayEnd: 23, remind: 10, dur: 30, focusMin: 25, notify: false, sound: true, ambient: true, rituals: true, planTime: '09:00', reviewTime: '18:00', missed: true });
+  const defaultSettings = () => ({ theme: 'system', clock: '12', dayStart: 7, dayEnd: 23, remind: 10, dur: 30, focusMin: 25, notify: false, sound: true, ambient: true, scene: 'space', rituals: true, planTime: '09:00', reviewTime: '18:00', missed: true });
   const defaultProjects = () => [
     { id: 'p-work', name: 'Work', key: 'WRK', color: COLORS[0] },
     { id: 'p-personal', name: 'Personal', key: 'PER', color: COLORS[1] },
@@ -1510,6 +1510,7 @@
       remind: selectEl('remind', s.remind, REMINDS),
       dur: selectEl('dur', s.dur, DURS.map((d) => [d, fmtDur(d)])),
       focusMin: selectEl('focusMin', s.focusMin, [15, 25, 30, 45, 50, 60, 90].map((m) => [m, `${m} minutes`])),
+      scene: selectEl('scene', s.scene || 'space', [['space', 'Deep space'], ['blackhole', 'Black hole (animated)'], ['stars', 'Just stars']]),
     };
     let notifyOn = s.notify && 'Notification' in window && Notification.permission === 'granted';
     let soundOn = s.sound;
@@ -1528,6 +1529,7 @@
       h('div', { class: 'two' }, row('Day starts', f.dayStart), row('Day ends', f.dayEnd)),
       h('div', { class: 'two' }, row('Default reminder', f.remind), row('Default duration', f.dur)),
       row('Focus session length', f.focusMin),
+      row('Background', f.scene, 'Shown in the dark theme. The black hole is drawn live by your graphics card.'),
       h('div', { class: 'toggle' }, h('span', {}, 'Desktop notifications', h('small', {}, 'Reminders pop up even when Summit is in the background. Summit has to be open in a tab or as an installed app.')), notifySw),
       h('div', { class: 'toggle' }, h('span', {}, 'Sounds', h('small', {}, 'A soft chime for reminders and when a focus session ends.')), soundSw),
       h('div', { class: 'toggle' }, h('span', {}, 'Background motion & quotes', h('small', {}, 'Drifting light, softly twinkling stars and motivational quotes behind the app.')), ambientSw),
@@ -1552,7 +1554,7 @@
     ], { onSubmit: () => {
       let start = +f.dayStart.value, end = +f.dayEnd.value;
       if (end <= start) end = Math.min(24, start + 1);
-      Object.assign(S.settings, { theme: f.theme.value, clock: f.clock.value, dayStart: start, dayEnd: end, remind: +f.remind.value, dur: +f.dur.value, focusMin: +f.focusMin.value, notify: notifyOn, sound: soundOn, ambient: ambientOn });
+      Object.assign(S.settings, { theme: f.theme.value, clock: f.clock.value, dayStart: start, dayEnd: end, remind: +f.remind.value, dur: +f.dur.value, focusMin: +f.focusMin.value, notify: notifyOn, sound: soundOn, ambient: ambientOn, scene: f.scene.value });
       applyTheme(); setAmbient(false); sparks(); save(); closeModal(); render();
     } });
   }
@@ -2073,12 +2075,10 @@
   const SPACE = $('#space');
   const mulberry32 = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const gauss = (R) => (R() + R() + R() + R() - 2) / 2;
-  function paintSpace() {
+  function paintSpace(show) {
     const c = SPACE;
     if (!c) return;
-    const dark = document.documentElement.dataset.theme !== 'light';
-    c.hidden = !dark || !S.settings.ambient;
-    document.documentElement.classList.toggle('space-on', !c.hidden);
+    c.hidden = !show;
     if (c.hidden) return;
     const W = Math.round(innerWidth * 1.08), H = Math.round(innerHeight * 1.08);
     const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -2215,6 +2215,163 @@
     x.fillStyle = v; x.fillRect(0, 0, W, H);
   }
 
+  // ---------- black hole (WebGL) ----------
+  // Light rays are traced through the curved space around a black hole (Schwarzschild, rs = 1): they bend,
+  // pick up the glowing accretion disk wherever they cross it (including the far side, lensed over the top),
+  // brush past the photon sphere (the thin bright ring) or fall in (the shadow). The disk turns slowly,
+  // inner parts faster, and the side spinning towards you is brighter.
+  const BH_FRAG = `
+precision highp float;
+uniform vec2 uRes;
+uniform float uTime;
+float h3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float n3(vec3 p){
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1.0, 0.0, 0.0)), f.x), mix(h3(i + vec3(0.0, 1.0, 0.0)), h3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0.0, 0.0, 1.0)), h3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(h3(i + vec3(0.0, 1.0, 1.0)), h3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
+float fbm(vec3 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * n3(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return v; }
+vec3 sky(vec3 d){
+  vec3 c = vec3(0.010, 0.013, 0.030);
+  float n = fbm(d * 2.2 + vec3(4.0));
+  c += vec3(0.040, 0.055, 0.120) * n * n * 2.0;
+  c += vec3(0.060, 0.030, 0.080) * pow(fbm(d * 4.0 + vec3(9.0)), 3.0) * 2.5;
+  vec3 q = d * 230.0, id = floor(q), f = fract(q) - 0.5;
+  float s = h3(id);
+  if (s > 0.991) { float b = (s - 0.991) / 0.009; c += mix(vec3(1.0, 0.86, 0.72), vec3(0.76, 0.86, 1.0), h3(id + 3.0)) * smoothstep(0.38, 0.0, length(f)) * (0.5 + 2.4 * b * b); }
+  return c;
+}
+float swirl(float r, float ang, float t){
+  float a = ang - t * 2.8 / pow(r, 1.5);
+  float n = fbm(vec3(r * 0.9, cos(a) * 3.0, sin(a) * 3.0));
+  float s = fbm(vec3(r * 3.6, cos(a) * 1.4, sin(a) * 1.4));
+  return 0.22 + 1.1 * n * n + 0.65 * s * s;
+}
+vec4 disk(vec3 p, vec3 v){
+  float r = length(p.xz);
+  if (r < 2.0 || r > 26.0) return vec4(0.0);
+  float ang = atan(p.z, p.x);
+  // two copies of the swirling gas, half a cycle apart and cross-faded, so the pattern never winds up too tight
+  float P = 30.0, t1 = mod(uTime, P), t2 = mod(uTime + P * 0.5, P), w = 1.0 - abs(2.0 * t1 / P - 1.0);
+  float d = mix(swirl(r, ang, t2), swirl(r, ang, t1), w);
+  float dens = smoothstep(2.1, 3.3, r) * (1.0 - smoothstep(11.0, 26.0, r)) * d * mix(1.9, 1.0, smoothstep(2.8, 6.5, r));
+  float t = clamp((r - 2.6) / 15.0, 0.0, 1.0);
+  vec3 c = mix(vec3(1.0, 0.95, 0.9), vec3(1.0, 0.64, 0.52), smoothstep(0.0, 0.26, t));
+  c = mix(c, vec3(0.86, 0.5, 0.52), smoothstep(0.26, 0.5, t));
+  c = mix(c, vec3(0.4, 0.42, 0.78), smoothstep(0.45, 0.95, t));
+  float bright = 3.6 / pow(max(r - 1.9, 0.35), 1.05);
+  vec3 vel = normalize(vec3(-p.z, 0.0, p.x));
+  float dop = 1.0 + 0.6 * dot(vel, -v) * sqrt(3.0 / r);
+  return vec4(c * bright * dop * dop, clamp(dens, 0.0, 1.0));
+}
+void main(){
+  vec2 uv = (gl_FragCoord.xy - vec2(0.58, 0.5) * uRes) / uRes.y;
+  float roll = -0.17;
+  uv = mat2(cos(roll), -sin(roll), sin(roll), cos(roll)) * uv;
+  vec3 ro = vec3(0.0, 5.4, -23.0);
+  vec3 fw = normalize(-ro), rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw)), up = cross(fw, rt);
+  vec3 v = normalize(fw * 1.5 + uv.x * rt + uv.y * up), p = ro;
+  vec3 hv = cross(p, v);
+  float h2 = dot(hv, hv);
+  vec3 col = vec3(0.0);
+  float alpha = 0.0, glow = 0.0, rmin = 100.0;
+  bool fell = false;
+  for (int i = 0; i < 170; i++) {
+    float r = length(p);
+    rmin = min(rmin, r);
+    if (r < 1.0) { fell = true; break; }
+    float dt = clamp(0.09 * r, 0.015, 1.2);
+    vec3 np = p + v * dt;
+    v += -1.5 * h2 * p / pow(r, 5.0) * dt;
+    if (p.y * np.y < 0.0) {
+      vec4 dk = disk(mix(p, np, p.y / (p.y - np.y)), normalize(v));
+      dk.a *= 0.92;
+      col += (1.0 - alpha) * dk.rgb * dk.a;
+      alpha += (1.0 - alpha) * dk.a;
+      if (alpha > 0.985) break;
+    }
+    glow += exp(-pow((r - 1.52) * 18.0, 2.0)) * dt;
+    p = np;
+    if (r > 42.0 && dot(p, v) > 0.0) break;
+  }
+  if (!fell) {
+    col += (1.0 - alpha) * sky(normalize(v));
+    col += vec3(0.62, 0.8, 1.0) * glow * 1.6;
+    col += vec3(1.0, 0.86, 0.76) * exp(-(rmin - 1.5) * 1.15) * 0.55; // soft light from the hot inner disk around the hole
+  }
+  col = 1.0 - exp(-col * 1.15);
+  vec2 q = gl_FragCoord.xy / uRes;
+  col *= 0.5 + 0.5 * pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.28);
+  gl_FragColor = vec4(pow(col, vec3(0.95)) * 0.88, 1.0);
+}`;
+  const BH = { c: $('#bh'), gl: null, ok: null, raf: 0, last: 0, t0: 0, scale: 0.6, frames: [], u: {} };
+  function bhInit() {
+    if (BH.ok !== null) return BH.ok;
+    BH.ok = false;
+    const gl = BH.c?.getContext('webgl', { antialias: false, alpha: false, depth: false, powerPreference: 'low-power' });
+    if (!gl) return false;
+    const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : (console.warn(gl.getShaderInfoLog(s)), null); };
+    const vs = shader(gl.VERTEX_SHADER, 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }');
+    const fs = shader(gl.FRAGMENT_SHADER, BH_FRAG);
+    if (!vs || !fs) return false;
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+    gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'a');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    BH.gl = gl;
+    BH.u = { res: gl.getUniformLocation(prog, 'uRes'), time: gl.getUniformLocation(prog, 'uTime') };
+    BH.c.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(BH.raf); BH.ok = false; BH.gl = null; sparks(); });
+    return (BH.ok = true);
+  }
+  // Rendered below screen resolution and scaled up (it sits behind frosted glass anyway); drops lower if the
+  // computer can't keep up.
+  function bhSize() {
+    const dpr = Math.min(devicePixelRatio || 1, 1.5);
+    let w = innerWidth * dpr * BH.scale, hh = innerHeight * dpr * BH.scale;
+    const cap = 900000;
+    if (w * hh > cap) { const k = Math.sqrt(cap / (w * hh)); w *= k; hh *= k; }
+    BH.c.width = Math.max(64, Math.round(w)); BH.c.height = Math.max(64, Math.round(hh));
+    BH.gl.viewport(0, 0, BH.c.width, BH.c.height);
+  }
+  function bhDraw(t) {
+    const gl = BH.gl;
+    gl.uniform2f(BH.u.res, BH.c.width, BH.c.height);
+    gl.uniform1f(BH.u.time, t);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  function blackHole(on) {
+    cancelAnimationFrame(BH.raf);
+    BH.raf = 0;
+    if (!BH.c) return false;
+    if (!on || !bhInit()) { BH.c.hidden = true; return false; }
+    BH.c.hidden = false;
+    bhSize();
+    BH.frames = []; BH.last = 0;
+    if (!BH.t0) BH.t0 = performance.now() - 8000;
+    if (reducedMotion()) { bhDraw(8); return true; }
+    const frame = (now) => {
+      BH.raf = requestAnimationFrame(frame);
+      if (document.hidden || now - BH.last < 33) return;
+      if (BH.last) {
+        BH.frames.push(now - BH.last);
+        if (BH.frames.length >= 40) {
+          const avg = BH.frames.reduce((a, b) => a + b, 0) / BH.frames.length;
+          BH.frames = [];
+          if (avg > 50 && BH.scale > 0.3) { BH.scale *= 0.8; bhSize(); }
+        }
+      }
+      BH.last = now;
+      bhDraw((now - BH.t0) / 1000);
+    };
+    BH.raf = requestAnimationFrame(frame);
+    return true;
+  }
+
   // Background stars: a calm field of tiny stars all over the page. Each one slowly fades in, glows for a
   // few seconds, fades out and reappears somewhere else; a few brighter ones show a faint glint at their peak.
   const STARS = { c: $('#sparks'), raf: 0, last: 0, dpr: 1, list: [] };
@@ -2230,13 +2387,20 @@
       vx: (Math.random() - 0.5) * 0.0016, vy: -(0.0015 + Math.random() * 0.004), tw: Math.random() * 6.28, t: -delay,
     };
   }
+  // Which background to show: deep space, the black hole, or just the twinkling stars (dark theme only).
   function sparks() {
-    paintSpace();
+    const dark = document.documentElement.dataset.theme !== 'light';
+    const scene = S.settings.ambient && dark ? S.settings.scene || 'space' : 'none';
+    const bh = scene === 'blackhole' && blackHole(true);
+    if (!bh) blackHole(false);
+    paintSpace(scene === 'space' || (scene === 'blackhole' && !bh));
+    document.documentElement.classList.toggle('space-on', scene !== 'none' && scene !== 'stars');
+    document.documentElement.classList.toggle('scene-blackhole', bh);
     const c = STARS.c;
     if (!c) return;
     cancelAnimationFrame(STARS.raf);
     const ctx = c.getContext('2d');
-    if (!S.settings.ambient) { ctx.clearRect(0, 0, c.width, c.height); return; }
+    if (!S.settings.ambient || bh) { ctx.clearRect(0, 0, c.width, c.height); return; }
     const dpr = (STARS.dpr = Math.min(devicePixelRatio || 1, 2));
     const W = innerWidth, H = innerHeight;
     c.width = W * dpr; c.height = H * dpr;
@@ -2980,6 +3144,12 @@
     $('meta[name="theme-color"]').content = t === 'light' ? '#f6f7fb' : '#0b0d12';
   }
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (S.settings.theme === 'system') applyTheme(); });
+  function setScene(scene) {
+    S.settings.scene = scene;
+    S.settings.ambient = true;
+    if (document.documentElement.dataset.theme === 'light') { S.settings.theme = 'dark'; applyTheme(); }
+    save(); setAmbient(false); sparks();
+  }
   function toggleTheme() {
     S.settings.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     applyTheme(); save(); sparks();
@@ -3016,6 +3186,9 @@
       { label: 'Configure board columns', ic: 'board', run: () => openConfigure() },
       { label: 'New project', ic: 'folder', run: () => openProject() },
       { label: 'Toggle light / dark theme', ic: 'moon', run: toggleTheme },
+      { label: 'Background: Black hole', ic: 'target', run: () => setScene('blackhole') },
+      { label: 'Background: Deep space', ic: 'sun', run: () => setScene('space') },
+      { label: 'Background: Just stars', ic: 'sun', run: () => setScene('stars') },
       { label: 'Settings', ic: 'gear', run: openSettings },
       { label: 'Export backup', ic: 'download', run: exportData },
     ].filter((c) => c && (!q || c.label.toLowerCase().includes(q)));

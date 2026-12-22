@@ -1161,3 +1161,8 @@ button.chip { cursor: pointer; }
 .space-on .orb, .space-on .grid-fade { display: none; }
 .space-on .grain { opacity: .035; }
 @media (prefers-reduced-motion: reduce) { #space { animation: none; } }
+
+/* black hole background */
+#bh { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scene-blackhole { --panel: rgba(9, 12, 26, .7); --panel-2: rgba(7, 10, 22, .62); --col-bg: rgba(10, 14, 30, .55); --glass: rgba(10, 14, 30, .82); }
+.scene-blackhole .amb-quote { opacity: .06; }
