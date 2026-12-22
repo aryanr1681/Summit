@@ -1,6 +1,6 @@
 // Offline support. Network-first so new versions show up right away;
 // the cache is only used when you're offline.
-const CACHE = 'summit-v7';
+const CACHE = 'summit-v8';
 const CORE = ['./', 'index.html', 'css/style.css', 'js/quotes.js', 'js/app.js', 'manifest.webmanifest', 'images/icons/icon.svg', 'images/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

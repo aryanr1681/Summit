@@ -86,11 +86,11 @@ To try it with sample data without touching your own, open `http://localhost:884
 
 Open **Focus music** (sidebar, the ♫ button on the dock, the focus timer or Deep work) and pick something:
 
+- **YouTube Music:** paste any music.youtube.com link: a song, an album or one of your playlists (in YouTube Music: ⋮ or Share → Copy link). youtube.com and youtu.be links work too. Private playlists only play inside YouTube Music, so set yours to *Unlisted*. Personal radio mixes play just the song you shared.
+- **Live radios and long mixes:** Lofi Girl's lofi, dark ambient and synthwave radios, Chillhop Radio, a jazz piano radio, and a few long study mixes.
 - **Built-in focus sounds:** brown, pink and white noise, generated in the browser. No account, works offline.
-- **Spotify:** Deep Focus, lofi beats, Brain Food and Peaceful Piano, or paste any Spotify playlist, album, track or podcast link. Full tracks play when you're signed in to Spotify in that browser; otherwise Spotify plays previews.
-- **YouTube / YouTube Music:** Lofi Girl's lofi and synthwave radios, or paste any YouTube, youtu.be or music.youtube.com link (videos and playlists).
 
-With **Play with focus** on, your last pick starts when a focus session starts and pauses with it. The player floats bottom-left, can be shrunk to a slim bar, and stays on screen in Deep work. Links you add are saved and sync across devices.
+With **Play with focus** on, your last pick starts when a focus session starts and pauses with it. The player floats bottom-left, can be shrunk to a slim bar, stays on screen in Deep work, and has an *Open in YouTube Music* button to continue in the app with your account. Links you add are saved and sync across devices.
 
 ## GitHub progress
 

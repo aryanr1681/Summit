@@ -185,6 +185,9 @@
     if (!out.deleted || typeof out.deleted !== 'object') out.deleted = {};
     out.music = { sources: [], current: null, auto: true, ...(s.music || {}) };
     if (!Array.isArray(out.music.sources)) out.music.sources = [];
+    out.music.sources = out.music.sources.filter((x) => x && (x.kind === 'youtube' || x.kind === 'noise'));
+    if (out.music.current && /^sp-/.test(out.music.current)) out.music.current = null;
+    if (out.music.current && /^u-/.test(out.music.current) && !out.music.sources.some((x) => x.id === out.music.current)) out.music.current = null;
     out.github = { logins: [], ...(s.github || {}) };
     if (!Array.isArray(out.statuses)) out.statuses = defaultStatuses();
     out.statuses = out.statuses.filter((x) => x && x.id && x.name && CATS[x.cat]);
@@ -2345,51 +2348,53 @@
   setInterval(() => { if (!document.hidden) refreshGitHub(); }, 15 * 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshGitHub(); });
 
-  // ---------- focus music: Spotify, YouTube (Music) and built-in noise ----------
+  // ---------- focus music: YouTube Music and built-in noise ----------
   const MUSIC_PRESETS = [
     { id: 'n-brown', kind: 'noise', ref: 'brown', title: 'Brown noise', sub: 'Deep and soft · works offline' },
     { id: 'n-pink', kind: 'noise', ref: 'pink', title: 'Pink noise', sub: 'Like steady rain · works offline' },
     { id: 'n-white', kind: 'noise', ref: 'white', title: 'White noise', sub: 'Bright, masks chatter · works offline' },
-    { id: 'sp-deep', kind: 'spotify', ref: 'playlist/37i9dQZF1DWZeKCadgRdKQ', title: 'Deep Focus', sub: 'Spotify playlist' },
-    { id: 'sp-lofi', kind: 'spotify', ref: 'playlist/37i9dQZF1DWWQRwui0ExPn', title: 'lofi beats', sub: 'Spotify playlist' },
-    { id: 'sp-brain', kind: 'spotify', ref: 'playlist/37i9dQZF1DWXLeA8Omikj7', title: 'Brain Food', sub: 'Spotify playlist' },
-    { id: 'sp-piano', kind: 'spotify', ref: 'playlist/37i9dQZF1DX4sWSpwq3LiO', title: 'Peaceful Piano', sub: 'Spotify playlist' },
-    { id: 'yt-lofi', kind: 'youtube', ref: 'v=jfKfPfyJRdk', title: 'lofi hip hop radio', sub: 'YouTube · Lofi Girl · live' },
-    { id: 'yt-synth', kind: 'youtube', ref: 'v=4xDzrJKXOOY', title: 'synthwave radio', sub: 'YouTube · Lofi Girl · live' },
-    { id: 'yt-1am', kind: 'youtube', ref: 'v=lTRiuFIWV54', title: '1 A.M Study Session', sub: 'YouTube · Lofi Girl' },
+    { id: 'yt-lofi', kind: 'youtube', ref: 'v=jfKfPfyJRdk', title: 'lofi hip hop radio', sub: 'Lofi Girl · live 24/7', group: 'radio' },
+    { id: 'yt-ambient', kind: 'youtube', ref: 'v=S_MOd40zlYU', title: 'dark ambient radio', sub: 'Lofi Girl · live 24/7', group: 'radio' },
+    { id: 'yt-synth', kind: 'youtube', ref: 'v=4xDzrJKXOOY', title: 'synthwave radio', sub: 'Lofi Girl · live 24/7', group: 'radio' },
+    { id: 'yt-chillhop', kind: 'youtube', ref: 'v=5yx6BWlEVcY', title: 'Chillhop Radio', sub: 'Chillhop Music · live 24/7', group: 'radio' },
+    { id: 'yt-jazz', kind: 'youtube', ref: 'v=Dx5qFachd3A', title: 'Jazz Piano Radio', sub: 'Cafe Music BGM · live 24/7', group: 'radio' },
+    { id: 'yt-1am', kind: 'youtube', ref: 'v=lTRiuFIWV54', title: '1 A.M Study Session', sub: 'Lofi Girl · mix', group: 'mix' },
+    { id: 'yt-coffee', kind: 'youtube', ref: 'v=1fueZCTYkpA', title: 'Morning Coffee', sub: 'Lofi Girl · mix', group: 'mix' },
+    { id: 'yt-best', kind: 'youtube', ref: 'v=n61ULEU7CO0', title: 'Best of lofi hip hop', sub: 'Lofi Girl · mix', group: 'mix' },
+    { id: 'yt-compilations', kind: 'youtube', ref: 'list=PL6NdkXsPL07KN01gH2vucrHCEyyNmVEx4', title: 'Lofi Girl compilations', sub: 'Lofi Girl · playlist', group: 'mix' },
   ];
-  const KIND = { spotify: { name: 'Spotify', ic: 'music' }, youtube: { name: 'YouTube', ic: 'play' }, noise: { name: 'Focus sound', ic: 'wave' } };
-  const MUS = { el: $('#music'), src: null, playing: false, started: false, min: false, body: null, sp: null, spApi: null, yt: null, noise: null };
+  const KIND = { youtube: { name: 'YouTube Music', ic: 'play' }, noise: { name: 'Focus sound', ic: 'wave' } };
+  const MUS = { el: $('#music'), src: null, playing: false, started: false, min: false, body: null, yt: null, noise: null };
   const musicSources = () => [...(S.music.sources || []), ...MUSIC_PRESETS];
   const findSource = (id) => musicSources().find((x) => x.id === id);
 
+  // Accepts music.youtube.com, youtube.com and youtu.be links: songs, videos, albums and playlists.
   function parseMusicLink(raw) {
-    const s = (raw || '').trim();
-    let m = /^spotify:(playlist|album|track|episode|show|artist):([A-Za-z0-9]+)/.exec(s);
-    if (m) return { kind: 'spotify', ref: `${m[1]}/${m[2]}` };
     let u;
-    try { u = new URL(s); } catch { return null; }
+    try { u = new URL((raw || '').trim()); } catch { return null; }
     const host = u.hostname.replace(/^(www|m)\./, '');
-    if (host === 'open.spotify.com') {
-      m = /\/(playlist|album|track|episode|show|artist)\/([A-Za-z0-9]+)/.exec(u.pathname);
-      return m ? { kind: 'spotify', ref: `${m[1]}/${m[2]}` } : null;
-    }
-    if (['youtube.com', 'music.youtube.com', 'youtu.be', 'youtube-nocookie.com'].includes(host)) {
-      const list = u.searchParams.get('list');
-      let v = u.searchParams.get('v');
-      if (host === 'youtu.be') v = u.pathname.slice(1).split('/')[0];
-      m = /^\/(?:embed|live|shorts)\/([\w-]{11})/.exec(u.pathname);
-      if (m) v = m[1];
-      if (v && !/^[\w-]{11}$/.test(v)) v = null;
-      if (v || list) return { kind: 'youtube', ref: [v && `v=${v}`, list && `list=${list}`].filter(Boolean).join('&') };
-    }
-    return null;
+    if (!['youtube.com', 'music.youtube.com', 'youtu.be', 'youtube-nocookie.com'].includes(host)) return null;
+    let list = u.searchParams.get('list');
+    let v = u.searchParams.get('v');
+    if (host === 'youtu.be') v = u.pathname.slice(1).split('/')[0];
+    const m = /^\/(?:embed|live|shorts)\/([\w-]{11})/.exec(u.pathname);
+    if (m) v = m[1];
+    if (v && !/^[\w-]{11}$/.test(v)) v = null;
+    // "RD…" lists are personal radio mixes that don't play outside YouTube Music; keep just the song.
+    if (list && /^RD/.test(list) && v) list = null;
+    if (list && !/^[\w-]+$/.test(list)) list = null;
+    if (!v && !list) return null;
+    return { kind: 'youtube', ref: [v && `v=${v}`, list && `list=${list}`].filter(Boolean).join('&') };
   }
+  const ytWatchUrl = (ref, host = 'music.youtube.com') => {
+    const p = new URLSearchParams(ref);
+    return p.get('v') ? `https://${host}/watch?${ref}` : `https://${host}/playlist?list=${p.get('list')}`;
+  };
   async function musicTitle(src) {
-    const url = src.kind === 'spotify'
-      ? `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/${src.ref}`)}`
-      : `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/${new URLSearchParams(src.ref).get('v') ? `watch?${src.ref}` : `playlist?${src.ref}`}`)}`;
-    try { const j = await (await fetch(url)).json(); return { title: j.title, sub: j.author_name ? `${KIND[src.kind].name} · ${j.author_name}` : KIND[src.kind].name }; } catch { return null; }
+    try {
+      const j = await (await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(ytWatchUrl(src.ref, 'www.youtube.com'))}`)).json();
+      return j.title ? { title: j.title, sub: j.author_name || 'YouTube Music' } : null;
+    } catch { return null; }
   }
 
   // Built-in noise: a few seconds of generated noise that loops without a seam.
@@ -2438,23 +2443,22 @@
     MUS.playing = false;
   }
 
-  function loadSpotifyApi() {
-    if (MUS.spApi) return MUS.spApi;
-    MUS.spApi = new Promise((resolve, reject) => {
-      window.onSpotifyIframeApiReady = resolve;
-      const s = h('script', { src: 'https://open.spotify.com/embed/iframe-api/v1', async: true });
-      s.onerror = () => { MUS.spApi = null; reject(new Error('blocked')); };
-      document.head.append(s);
-      setTimeout(() => reject(new Error('timeout')), 8000);
-    });
-    return MUS.spApi;
-  }
+  // The YouTube player is driven with postMessage, and reports back whether it is playing.
   const ytCmd = (func) => MUS.yt?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*');
+  addEventListener('message', (e) => {
+    if (!MUS.yt || e.source !== MUS.yt.contentWindow) return;
+    let d;
+    try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch { return; }
+    const state = d?.info?.playerState ?? (d?.event === 'onStateChange' ? d.info : undefined);
+    if (typeof state !== 'number') return;
+    const playing = state === 1 || state === 3;
+    if (state === 1) MUS.started = true;
+    if (playing !== MUS.playing && state !== -1) { MUS.playing = playing; musicHead(); }
+  });
 
   function musicTeardown() {
     noiseStop(true);
-    try { MUS.sp?.destroy?.(); } catch { /* gone */ }
-    MUS.sp = null; MUS.yt = null; MUS.playing = false; MUS.started = false;
+    MUS.yt = null; MUS.playing = false; MUS.started = false;
     MUS.body?.replaceChildren();
   }
   function musicStart(src, autoplay = true) {
@@ -2469,26 +2473,16 @@
     if (src.kind === 'noise') {
       MUS.body.append(h('div', { class: 'mu-wave', 'aria-hidden': 'true' }, Array.from({ length: 28 }, (_, i) => h('i', { style: { '--d': `${(i * 137) % 900}ms`, '--h': `${30 + ((i * 53) % 70)}%` } }))));
       if (autoplay) { noisePlay(src.ref); MUS.started = true; }
-    } else if (src.kind === 'youtube') {
+    } else {
       const p = new URLSearchParams(src.ref), v = p.get('v'), list = p.get('list');
       const q = new URLSearchParams({ enablejsapi: '1', autoplay: autoplay ? '1' : '0', rel: '0', modestbranding: '1', playsinline: '1' });
       if (location.protocol.startsWith('http')) q.set('origin', location.origin);
       if (list) q.set('list', list);
       MUS.yt = h('iframe', { src: `https://www.youtube-nocookie.com/embed/${v || 'videoseries'}?${q}`, title: src.title, allow: 'autoplay; encrypted-media; picture-in-picture', referrerpolicy: 'strict-origin-when-cross-origin', allowfullscreen: true });
+      // ask the player to report its state so the play button stays honest
+      MUS.yt.addEventListener('load', () => MUS.yt?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 'summit', channel: 'widget' }), '*'));
       MUS.body.append(MUS.yt);
       MUS.playing = autoplay; MUS.started = autoplay;
-    } else {
-      const host = h('div');
-      MUS.body.append(host);
-      const fallback = () => MUS.body.replaceChildren(h('iframe', { src: `https://open.spotify.com/embed/${src.ref}?utm_source=generator`, title: src.title, allow: 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture', height: 152 }));
-      loadSpotifyApi().then((api) => {
-        if (MUS.src !== src) return;
-        api.createController(host, { uri: `spotify:${src.ref.replace('/', ':')}`, width: '100%', height: 152 }, (ctrl) => {
-          MUS.sp = ctrl;
-          ctrl.addListener('playback_update', (e) => { const p = !e.data.isPaused; if (p !== MUS.playing) { MUS.playing = p; if (p) MUS.started = true; musicHead(); } });
-          if (autoplay) ctrl.addListener('ready', () => { ctrl.play(); MUS.started = true; });
-        });
-      }).catch(() => { if (MUS.src === src) fallback(); });
     }
     musicHead();
   }
@@ -2496,8 +2490,7 @@
     const src = MUS.src;
     if (!src) return;
     if (src.kind === 'noise') noisePlay(src.ref);
-    else if (src.kind === 'youtube') { ytCmd('playVideo'); MUS.playing = true; }
-    else if (MUS.sp) { if (MUS.started) MUS.sp.resume(); else MUS.sp.play(); MUS.started = true; MUS.playing = true; }
+    else { ytCmd('playVideo'); MUS.playing = true; }
     MUS.started = true;
     musicHead();
   }
@@ -2505,8 +2498,7 @@
     const src = MUS.src;
     if (!src) return;
     if (src.kind === 'noise') noiseStop(false);
-    else if (src.kind === 'youtube') ytCmd('pauseVideo');
-    else MUS.sp?.pause();
+    else ytCmd('pauseVideo');
     MUS.playing = false;
     musicHead();
   }
@@ -2521,13 +2513,14 @@
     if (!src || !head) return;
     MUS.el.classList.toggle('min', MUS.min);
     MUS.el.classList.toggle('playing', MUS.playing);
-    head.replaceChildren(
+    head.replaceChildren(...[
       h('span', { class: `mu-ic k-${src.kind}` }, icon(KIND[src.kind].ic)),
       h('div', { class: 'mu-t' }, h('b', {}, src.title), h('span', {}, src.sub || KIND[src.kind].name)),
       h('button', { class: 'icon-btn sm', title: MUS.playing ? 'Pause' : 'Play', 'aria-label': MUS.playing ? 'Pause music' : 'Play music', onclick: () => (MUS.playing ? musicPause() : musicPlay()) }, icon(MUS.playing ? 'pause' : 'play')),
+      src.kind === 'youtube' ? h('a', { class: 'icon-btn sm', href: ytWatchUrl(src.ref), target: '_blank', rel: 'noopener', title: 'Open in YouTube Music', 'aria-label': 'Open in YouTube Music', onclick: () => musicPause() }, icon('external')) : null,
       h('button', { class: 'icon-btn sm', title: 'Choose music', 'aria-label': 'Choose music', onclick: openMusic }, icon('list')),
       h('button', { class: 'icon-btn sm', title: MUS.min ? 'Show player' : 'Shrink player', 'aria-label': MUS.min ? 'Show player' : 'Shrink player', onclick: () => { MUS.min = !MUS.min; musicHead(); } }, icon(MUS.min ? 'expand' : 'down')),
-      h('button', { class: 'icon-btn sm', title: 'Stop and close', 'aria-label': 'Stop music and close player', onclick: musicClose }, icon('x')));
+      h('button', { class: 'icon-btn sm', title: 'Stop and close', 'aria-label': 'Stop music and close player', onclick: musicClose }, icon('x'))].filter(Boolean));
   }
   // Focus sessions start and pause the music when "Play with focus" is on.
   function musicForFocus(on) {
@@ -2551,14 +2544,15 @@
         save(); openMusic();
       } }, icon('x')) : null);
     const group = (title, note, list, removable) => (list.length ? h('div', { class: 'mu-group' }, h('div', { class: 'plan-h' }, title, note ? h('span', {}, note) : null), h('div', { class: 'mu-grid' }, list.map((x) => tile(x, removable)))) : null);
-    const linkIn = h('input', { class: 'input', placeholder: 'Paste a Spotify, YouTube or YouTube Music link', autocomplete: 'off', spellcheck: 'false' });
-    const msg = h('span', { class: 'hint' });
+    const linkIn = h('input', { class: 'input', placeholder: 'Paste a YouTube Music link: song, album or playlist', autocomplete: 'off', spellcheck: 'false' });
+    const msg = h('span', { class: 'hint' }, 'In YouTube Music: ⋮ or Share → Copy link, then paste it here. Private playlists only play inside YouTube Music, so set yours to Unlisted.');
     const add = async () => {
       const p = parseMusicLink(linkIn.value);
-      if (!p) { msg.textContent = 'That doesn’t look like a Spotify or YouTube link.'; msg.style.color = 'var(--danger)'; return; }
+      if (!p) { msg.textContent = 'That doesn’t look like a YouTube Music or YouTube link.'; msg.style.color = 'var(--danger)'; return; }
       msg.textContent = 'Adding…'; msg.style.color = '';
       const meta = await musicTitle(p);
-      const src = { id: `u-${uid()}`, ...p, title: meta?.title || (p.kind === 'spotify' ? `Spotify ${p.ref.split('/')[0]}` : 'YouTube'), sub: meta?.sub || KIND[p.kind].name };
+      const isList = !new URLSearchParams(p.ref).get('v');
+      const src = { id: `u-${uid()}`, ...p, title: meta?.title || (isList ? 'YouTube Music playlist' : 'YouTube Music'), sub: meta?.sub || (isList ? 'Playlist' : 'YouTube Music') };
       S.music.sources = [src, ...(S.music.sources || [])].slice(0, 30);
       save(); closeModal(); musicStart(src, true);
     };
@@ -2567,11 +2561,12 @@
       onclick: (e) => { S.music.auto = !S.music.auto; e.currentTarget.classList.toggle('on', S.music.auto); e.currentTarget.setAttribute('aria-checked', String(S.music.auto)); save(); } });
     openModal('Focus music', [
       h('div', { class: 'toggle' }, h('span', {}, 'Play with focus', h('small', {}, 'Starts your last pick when a focus session starts and pauses with it.')), autoSw),
-      h('div', { class: 'mu-add' }, linkIn, h('button', { type: 'button', class: 'btn primary', onclick: add }, icon('plus'), 'Add'), msg),
+      h('div', { class: 'mu-add' }, linkIn, h('button', { type: 'button', class: 'btn primary', onclick: add }, icon('plus'), 'Add'),
+        h('a', { class: 'btn', href: 'https://music.youtube.com/', target: '_blank', rel: 'noopener' }, icon('external'), 'Open YouTube Music'), msg),
       group('Your music', null, S.music.sources || [], true),
-      group('Built-in focus sounds', 'No account needed', MUSIC_PRESETS.filter((x) => x.kind === 'noise')),
-      group('Spotify', 'Full tracks when you’re signed in to Spotify in this browser, otherwise previews', MUSIC_PRESETS.filter((x) => x.kind === 'spotify')),
-      group('YouTube', null, MUSIC_PRESETS.filter((x) => x.kind === 'youtube')),
+      group('Live radios', 'Never-ending focus music', MUSIC_PRESETS.filter((x) => x.group === 'radio')),
+      group('Long mixes', null, MUSIC_PRESETS.filter((x) => x.group === 'mix')),
+      group('Built-in focus sounds', 'No account or internet needed', MUSIC_PRESETS.filter((x) => x.kind === 'noise')),
     ], [h('button', { type: 'submit', class: 'btn primary' }, 'Done')], { wide: true, focus: false, onSubmit: closeModal });
   }
 
