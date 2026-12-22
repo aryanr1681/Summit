@@ -84,13 +84,15 @@ To try it with sample data without touching your own, open `http://localhost:884
 
 ## Focus music
 
-Open **Focus music** (sidebar, the ♫ button on the dock, the focus timer or Deep work) and pick something:
+Focus music plays from **your own YouTube Music account** (Premium: no ads, your private playlists, your likes). YouTube Music doesn't allow other sites to embed or control it, so Summit opens your pick in YouTube Music itself, in a small window beside Summit, and you pause or skip with your keyboard's ⏯ ⏭ keys or in YouTube Music.
 
-- **YouTube Music:** paste any music.youtube.com link: a song, an album or one of your playlists (in YouTube Music: ⋮ or Share → Copy link). youtube.com and youtu.be links work too. Private playlists only play inside YouTube Music, so set yours to *Unlisted*. Personal radio mixes play just the song you shared.
-- **Live radios and long mixes:** Lofi Girl's lofi, dark ambient and synthwave radios, Chillhop Radio, a jazz piano radio, and a few long study mixes.
-- **Built-in focus sounds:** brown, pink and white noise, generated in the browser. No account, works offline.
+Open **Focus music** (sidebar, the ♫ button on the dock, the focus timer or Deep work):
 
-With **Play with focus** on, your last pick starts when a focus session starts and pauses with it. The player floats bottom-left, can be shrunk to a slim bar, stays on screen in Deep work, and has an *Open in YouTube Music* button to continue in the app with your account. Links you add are saved and sync across devices.
+- **Your music:** *Your Liked music* is built in. Add any playlist (private ones too), album, song or mix: in YouTube Music use ⋮ or Share → Copy link, paste it, and press Add. Your links sync across devices.
+- **Focus picks:** a few long Lofi Girl mixes and a compilations playlist, plus quick searches (Deep focus, Lofi beats, Peaceful piano…) to find more.
+- **Built-in focus sounds:** brown, pink and white noise that play inside Summit, no internet needed.
+
+With **Play with focus** on, starting a focus session opens your pick in YouTube Music (once per visit, so windows don't pile up); built-in sounds also pause and resume with the session. Stay signed in to music.youtube.com in the browser you use Summit in, and allow pop-ups for Summit if the browser asks. If you installed YouTube Music as an app, the browser may open it there instead.
 
 ## GitHub progress
 
