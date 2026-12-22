@@ -89,8 +89,8 @@ Focus music plays from **your own YouTube Music account** (Premium: no ads, your
 Open **Focus music** (sidebar, the ♫ button on the dock, the focus timer or Deep work):
 
 - **Your music:** *Your Liked music* is built in. Add any playlist (private ones too), album, song or mix: in YouTube Music use ⋮ or Share → Copy link, paste it, and press Add. Your links sync across devices.
-- **Focus picks:** a few long Lofi Girl mixes and a compilations playlist, plus quick searches (Deep focus, Lofi beats, Peaceful piano…) to find more.
-- **Built-in focus sounds:** brown, pink and white noise that play inside Summit, no internet needed.
+- **Focus picks:** *Cornfield Chase* (Hans Zimmer, Interstellar; the official upload, opened in YouTube Music), a few long Lofi Girl mixes and a compilations playlist, plus quick searches (Deep focus, Lofi beats, Peaceful piano…) to find more.
+- **Built-in focus sounds:** *Event Horizon*, an original generative piece (slow cinematic organ chords, a low drone and sparse bells in a large hall reverb, never the same twice), plus brown, pink and white noise. They play inside Summit, no internet needed.
 
 With **Play with focus** on, starting a focus session opens your pick in YouTube Music (once per visit, so windows don't pile up); built-in sounds also pause and resume with the session. Stay signed in to music.youtube.com in the browser you use Summit in, and allow pop-ups for Summit if the browser asks. If you installed YouTube Music as an app, the browser may open it there instead.
 

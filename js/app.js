@@ -2729,16 +2729,18 @@ void main(){
   // YouTube Music itself (a small window next to Summit), where it plays with your own account.
   const MUSIC_PRESETS = [
     { id: 'ytm-liked', kind: 'ytm', ref: 'list=LM', title: 'Your Liked music', sub: 'From your YouTube Music library', group: 'mine' },
+    { id: 'ytm-cornfield', kind: 'ytm', ref: 'v=JuSsvM8B4Jc', title: 'Cornfield Chase', sub: 'Hans Zimmer · Interstellar', group: 'focus' },
     { id: 'ytm-1am', kind: 'ytm', ref: 'v=lTRiuFIWV54', title: '1 A.M Study Session', sub: 'Lofi Girl', group: 'focus' },
     { id: 'ytm-coffee', kind: 'ytm', ref: 'v=1fueZCTYkpA', title: 'Morning Coffee', sub: 'Lofi Girl', group: 'focus' },
     { id: 'ytm-best', kind: 'ytm', ref: 'v=n61ULEU7CO0', title: 'Best of lofi hip hop', sub: 'Lofi Girl', group: 'focus' },
     { id: 'ytm-compilations', kind: 'ytm', ref: 'list=PL6NdkXsPL07KN01gH2vucrHCEyyNmVEx4', title: 'Lofi Girl compilations', sub: 'Playlist', group: 'focus' },
+    { id: 's-horizon', kind: 'synth', ref: 'horizon', title: 'Event Horizon', sub: 'Cinematic organ & bells · original' },
     { id: 'n-brown', kind: 'noise', ref: 'brown', title: 'Brown noise', sub: 'Deep and soft · plays in Summit' },
     { id: 'n-pink', kind: 'noise', ref: 'pink', title: 'Pink noise', sub: 'Like steady rain · plays in Summit' },
     { id: 'n-white', kind: 'noise', ref: 'white', title: 'White noise', sub: 'Masks chatter · plays in Summit' },
   ];
   const YTM_SEARCHES = ['Deep focus', 'Lofi beats', 'Peaceful piano', 'Ambient study', 'Instrumental coding'];
-  const KIND = { ytm: { name: 'YouTube Music', ic: 'play' }, noise: { name: 'Focus sound', ic: 'wave' } };
+  const KIND = { ytm: { name: 'YouTube Music', ic: 'play' }, noise: { name: 'Focus sound', ic: 'wave' }, synth: { name: 'Built-in music', ic: 'music' } };
   const MUS = { el: $('#music'), src: null, playing: false, min: false, body: null, noise: null, launched: new Set() };
   const musicSources = () => [...(S.music.sources || []), ...MUSIC_PRESETS];
   const findSource = (id) => musicSources().find((x) => x.id === id);
@@ -2833,9 +2835,103 @@ void main(){
     MUS.playing = false;
   }
 
+  // "Event Horizon": an original, generative piece composed here. Slow organ chords (drawbar-style partials),
+  // a soft low drone and sparse bell notes drift through a large hall reverb. The bells are picked at random
+  // from each chord, so it never plays the same way twice.
+  const HORIZON = {
+    beat: 9,
+    chords: [[50, 57, 62, 66, 69], [47, 54, 59, 62, 66], [43, 50, 55, 59, 62], [45, 52, 57, 61, 64], [42, 49, 54, 57, 61], [43, 50, 55, 59, 64]],
+  };
+  const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  function hallImpulse(ctx, secs, decay) {
+    const n = Math.floor(ctx.sampleRate * secs), b = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, decay); }
+    return b;
+  }
+  function horizonStart() {
+    unlockAudio();
+    if (!audio) return null;
+    const ctx = audio, now = ctx.currentTime;
+    const out = ctx.createGain(), comp = ctx.createDynamicsCompressor();
+    const lp = ctx.createBiquadFilter(), dry = ctx.createGain(), wet = ctx.createGain(), verb = ctx.createConvolver();
+    out.gain.value = 0; dry.gain.value = 0.5; wet.gain.value = 0.75;
+    lp.type = 'lowpass'; lp.frequency.value = 2300; lp.Q.value = 0.3;
+    verb.buffer = hallImpulse(ctx, 5.5, 2.4);
+    lp.connect(dry).connect(out);
+    lp.connect(verb).connect(wet).connect(out);
+    out.connect(comp).connect(ctx.destination);
+    const lfo = ctx.createOscillator(), lfoGain = ctx.createGain();
+    lfo.frequency.value = 0.045; lfoGain.gain.value = 650;
+    lfo.connect(lfoGain).connect(lp.frequency); lfo.start();
+    const organ = (midi, t, dur, vel) => {
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(vel, t + 2.4);
+      g.gain.setValueAtTime(vel, t + dur - 0.4);
+      g.gain.linearRampToValueAtTime(0, t + dur + 3.2);
+      g.connect(lp);
+      [[0.5, 0.22], [1, 1], [2, 0.4], [3, 0.18], [4, 0.1]].forEach(([harm, amp], k) => {
+        const o = ctx.createOscillator(), og = ctx.createGain();
+        o.frequency.value = mtof(midi) * harm;
+        o.detune.value = (k % 2 ? 1 : -1) * (2 + Math.random() * 4);
+        og.gain.value = amp;
+        o.connect(og).connect(g);
+        o.start(t); o.stop(t + dur + 3.4);
+      });
+    };
+    const bell = (midi, t) => {
+      const g = ctx.createGain(), o = ctx.createOscillator(), o2 = ctx.createOscillator(), g2 = ctx.createGain();
+      o.frequency.value = mtof(midi); o2.frequency.value = mtof(midi) * 2.76; g2.gain.value = 0.18;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.1, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0006, t + 4.8);
+      o.connect(g); o2.connect(g2).connect(g);
+      if (ctx.createStereoPanner) { const pan = ctx.createStereoPanner(); pan.pan.value = (Math.random() - 0.5) * 0.9; g.connect(pan).connect(lp); } else g.connect(lp);
+      o.start(t); o2.start(t); o.stop(t + 5); o2.stop(t + 5);
+    };
+    const st = { ctx, out, lfo, timer: 0, next: now + 0.15, step: 0 };
+    const schedule = () => {
+      while (st.next < ctx.currentTime + 1.2) {
+        const ch = HORIZON.chords[st.step % HORIZON.chords.length], t = st.next;
+        ch.forEach((m, i) => organ(m, t, HORIZON.beat, i === 0 ? 0.045 : 0.032));
+        organ(ch[0] - 12, t, HORIZON.beat, 0.05); // the low drone under each chord
+        for (let bt = t + 1.4 + Math.random() * 1.6; bt < t + HORIZON.beat - 0.8; bt += 1.3 + Math.random() * 2.4) {
+          if (Math.random() < 0.72) bell(ch[1 + Math.floor(Math.random() * (ch.length - 1))] + 12 + (Math.random() < 0.25 ? 12 : 0), bt);
+        }
+        st.next += HORIZON.beat;
+        st.step++;
+      }
+    };
+    schedule();
+    st.timer = setInterval(schedule, 400);
+    out.gain.setTargetAtTime(0.9, now, 1.4);
+    return st;
+  }
+  function horizonStop(st) {
+    if (!st) return;
+    clearInterval(st.timer);
+    st.out.gain.cancelScheduledValues(st.ctx.currentTime);
+    st.out.gain.setTargetAtTime(0, st.ctx.currentTime, 0.5);
+    setTimeout(() => { try { st.lfo.stop(); st.out.disconnect(); } catch { /* gone */ } }, 3000);
+  }
+
+  // Built-in sounds (noise and Event Horizon) play inside Summit; these start and stop whichever is picked.
+  const isLocal = (src) => src && (src.kind === 'noise' || src.kind === 'synth');
+  function localPlay(src) {
+    if (src.kind === 'noise') { noisePlay(src.ref); return; }
+    noiseStop(true);
+    if (!MUS.synth) MUS.synth = horizonStart();
+    MUS.playing = !!MUS.synth;
+  }
+  function localStop(hard) {
+    noiseStop(hard);
+    if (MUS.synth) { horizonStop(MUS.synth); MUS.synth = null; }
+    MUS.playing = false;
+  }
+
   function musicStart(src, play = true) {
     if (!src) return;
-    noiseStop(true);
+    localStop(true);
     MUS.playing = false;
     MUS.src = src;
     if (S.music.current !== src.id) { S.music.current = src.id; save(); }
@@ -2843,9 +2939,9 @@ void main(){
     document.body.classList.add('music-on');
     MUS.body = h('div', { class: `mu-body k-${src.kind}` });
     MUS.el.replaceChildren(h('div', { class: 'mu-head' }), MUS.body);
-    if (src.kind === 'noise') {
+    if (isLocal(src)) {
       MUS.body.append(h('div', { class: 'mu-wave', 'aria-hidden': 'true' }, Array.from({ length: 28 }, (_, i) => h('i', { style: { '--d': `${(i * 137) % 900}ms`, '--h': `${30 + ((i * 53) % 70)}%` } }))));
-      if (play) noisePlay(src.ref);
+      if (play) localPlay(src);
     } else {
       MUS.body.append(h('div', { class: 'mu-ytm' },
         h('p', {}, 'Plays in YouTube Music with your Premium account, in its own window. Pause or skip with your keyboard’s ⏯ ⏭ keys or in YouTube Music.'),
@@ -2859,15 +2955,15 @@ void main(){
   function musicPlay() {
     const src = MUS.src;
     if (!src) return;
-    if (src.kind === 'noise') { noisePlay(src.ref); musicHead(); } else ytmLaunch(src);
+    if (isLocal(src)) { localPlay(src); musicHead(); } else ytmLaunch(src);
   }
   function musicPause() {
-    if (MUS.src?.kind !== 'noise') return; // YouTube Music is paused from its own window or the ⏯ key
-    noiseStop(false);
+    if (!isLocal(MUS.src)) return; // YouTube Music is paused from its own window or the ⏯ key
+    localStop(MUS.src.kind !== 'noise');
     musicHead();
   }
   function musicClose() {
-    noiseStop(true);
+    localStop(true);
     MUS.src = null; MUS.playing = false;
     MUS.el.hidden = true;
     document.body.classList.remove('music-on');
@@ -2893,7 +2989,7 @@ void main(){
     if (!S.music.auto) return;
     const src = findSource(S.music.current);
     if (!src) return;
-    if (src.kind === 'noise') {
+    if (isLocal(src)) {
       if (on) { if (MUS.src?.id === src.id) musicPlay(); else musicStart(src, true); } else if (MUS.playing) musicPause();
     } else if (on && !MUS.launched.has(src.id)) musicStart(src, true);
     else if (on && MUS.src?.id !== src.id) musicStart(src, false);
@@ -2937,7 +3033,7 @@ void main(){
       group('Focus picks', 'Open in YouTube Music', MUSIC_PRESETS.filter((x) => x.group === 'focus')),
       h('div', { class: 'mu-group' }, h('div', { class: 'plan-h' }, 'Find more in YouTube Music', h('span', {}, 'Then copy a playlist link and add it above')),
         h('div', { class: 'mu-search' }, YTM_SEARCHES.map((q) => h('a', { class: 'chip', href: `https://music.youtube.com/search?q=${encodeURIComponent(q)}`, target: '_blank', rel: 'noopener' }, icon('external'), q)))),
-      group('Built-in focus sounds', 'Play inside Summit, no internet needed', MUSIC_PRESETS.filter((x) => x.kind === 'noise')),
+      group('Built-in focus sounds', 'Play inside Summit, no internet needed', MUSIC_PRESETS.filter(isLocal)),
     ], [h('button', { type: 'submit', class: 'btn primary' }, 'Done')], { wide: true, focus: false, onSubmit: closeModal });
   }
 
@@ -3180,7 +3276,7 @@ void main(){
       { label: 'Calendar & nudges', ic: 'bell', run: openNudges },
       { label: 'Sync across devices', ic: 'cloud', run: openSync },
       { label: 'Focus music', ic: 'music', run: openMusic },
-      MUS.src?.kind === 'noise' ? (MUS.playing ? { label: 'Pause focus sound', ic: 'pause', run: musicPause } : { label: 'Play focus sound', ic: 'play', run: musicPlay }) : null,
+      isLocal(MUS.src) ? (MUS.playing ? { label: 'Pause focus sound', ic: 'pause', run: musicPause } : { label: 'Play focus sound', ic: 'play', run: musicPlay }) : null,
       MUS.src?.kind === 'ytm' ? { label: 'Play in YouTube Music', ic: 'external', run: musicPlay } : null,
       { label: 'GitHub progress', ic: 'commit', run: openGitHub },
       { label: 'Configure board columns', ic: 'board', run: () => openConfigure() },
