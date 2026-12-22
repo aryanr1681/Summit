@@ -82,6 +82,16 @@ python3 -m http.server 8849
 
 To try it with sample data without touching your own, open `http://localhost:8849/?demo` (add `&theme=light` for the light theme).
 
+## Sync across devices
+
+Summit can keep the same tasks on every browser and device through a secret gist on your GitHub account. No server is involved.
+
+1. Click **Sync devices** (sidebar, or the cloud icon on a phone).
+2. Click **Create token on GitHub**. Keep only `gist` ticked, choose *No expiration*, generate, and copy the token.
+3. Paste it and press **Connect**. The first device creates the gist; every other device finds it and merges its tasks in.
+
+Changes save within a second. Other devices pick them up when you open Summit or come back to it, when you're back online, and every minute while it's open. Tasks merge one by one (the newest edit wins), deletions carry across, and board columns, projects and settings follow the newest change. Notifications and the dock stay per device. The token is stored only in that browser and never in the synced data. Revoke it any time on GitHub under Settings → Developer settings → Tokens.
+
 ## Your data
 
 Everything is saved in your browser's `localStorage` (key `summit:v2`). Nothing is sent to a server. Each browser keeps its own copy, so use **Settings → Export / Import** to back up or move your tasks.

@@ -55,6 +55,7 @@
     sunset: '<svg viewBox="0 0 24 24"><path d="M3 18h18M5.5 14.5a6.5 6.5 0 0 1 13 0M12 3v4M9 5.5l3 3 3-3M3.5 10.5l1.4 1M20.5 10.5l-1.4 1M8 21.5h8"/></svg>',
     calplus: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg>',
     external: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    cloud: '<svg viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/></svg>',
     down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
     expand: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
     trophy: '<svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4.5a3 3 0 0 0 3.6 4M16 6h3.5a3 3 0 0 1-3.6 4M12 13v4M8.5 20.5h7M10 17h4"/></svg>',
@@ -178,6 +179,7 @@
     if (!Array.isArray(out.focus)) out.focus = [];
     if (!out.rituals || typeof out.rituals !== 'object') out.rituals = {};
     if (!out.miles || typeof out.miles !== 'object') out.miles = {};
+    if (!out.deleted || typeof out.deleted !== 'object') out.deleted = {};
     if (!Array.isArray(out.statuses)) out.statuses = defaultStatuses();
     out.statuses = out.statuses.filter((x) => x && x.id && x.name && CATS[x.cat]);
     for (const b of defaultStatuses()) if (!out.statuses.some((x) => x.id === b.id)) out.statuses.push(b);
@@ -254,8 +256,12 @@
         try { ok = Array.isArray(JSON.parse(prev)?.tasks); } catch { /* never snapshot unreadable data */ }
         if (ok) localStorage.setItem(SNAP_KEY, `{"day":"${t}","at":${Date.now()},"data":${prev}}`);
       }
+      const mh = metaOf(S);
+      if (metaHash !== null && mh !== metaHash) S.metaAt = Date.now();
+      metaHash = mh;
       localStorage.setItem(KEY, JSON.stringify(S));
       saveFailed = false;
+      syncSoon();
     } catch {
       if (!saveFailed) {
         saveFailed = true;
@@ -329,7 +335,7 @@
   // Undoing a completion removes the next occurrence again, as long as it hasn't been touched.
   function unspawn(t) {
     const n = t.spawned && byId(t.spawned);
-    if (n && n.status === 'todo' && n.updatedAt === n.createdAt) S.tasks.splice(S.tasks.indexOf(n), 1);
+    if (n && n.status === 'todo' && n.updatedAt === n.createdAt) { S.tasks.splice(S.tasks.indexOf(n), 1); S.deleted[n.id] = Date.now(); }
     t.spawned = null;
   }
   // Consecutive completed occurrences of a habit, newest first.
@@ -409,10 +415,11 @@
     const i = S.tasks.findIndex((t) => t.id === id);
     if (i < 0) return;
     const [t] = S.tasks.splice(i, 1);
+    S.deleted[t.id] = Date.now();
     if (drawerId === id) closeDrawer();
     if (S.timer && S.timer.id === id) S.timer = null;
     save(); render();
-    toast(`Deleted ${keyOf(t)}`, { sub: t.title, ic: 'trash', action: { label: 'Undo', fn: () => { S.tasks.splice(i, 0, t); save(); render(); } } });
+    toast(`Deleted ${keyOf(t)}`, { sub: t.title, ic: 'trash', action: { label: 'Undo', fn: () => { delete S.deleted[t.id]; t.updatedAt = Date.now(); S.tasks.splice(i, 0, t); save(); render(); } } });
   }
 
   function duplicate(id) {
@@ -1508,7 +1515,9 @@
       h('div', { class: 'toggle' }, h('span', {}, 'Desktop notifications', h('small', {}, 'Reminders pop up even when Summit is in the background. Summit has to be open in a tab or as an installed app.')), notifySw),
       h('div', { class: 'toggle' }, h('span', {}, 'Sounds', h('small', {}, 'A soft chime for reminders and when a focus session ends.')), soundSw),
       h('div', { class: 'toggle' }, h('span', {}, 'Background motion & quotes', h('small', {}, 'Drifting light, rising sparks and motivational quotes behind the app.')), ambientSw),
-      h('button', { type: 'button', class: 'btn sm', style: { alignSelf: 'flex-start' }, onclick: openNudges }, icon('bell'), 'Calendar, rituals & nudges…'),
+      h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+        h('button', { type: 'button', class: 'btn sm', onclick: openNudges }, icon('bell'), 'Calendar, rituals & nudges…'),
+        h('button', { type: 'button', class: 'btn sm', onclick: openSync }, icon('cloud'), SY.cfg ? 'Sync: on' : 'Sync across devices…')),
       h('div', { class: 'form-row' }, h('label', {}, 'Your data'),
         h('span', { class: 'hint' }, 'Everything is stored in this browser only. Export a backup now and then, and to move to another device. Summit also keeps a snapshot from the start of each day.'),
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
@@ -1518,6 +1527,7 @@
           h('button', { type: 'button', class: 'btn sm danger', onclick: () => {
             const n = S.tasks.filter((t) => !isOpen(t)).length;
             if (!n || !confirm(`Delete all ${n} completed tasks? This can't be undone.`)) return;
+            for (const t of S.tasks) if (!isOpen(t)) S.deleted[t.id] = Date.now();
             S.tasks = S.tasks.filter(isOpen); save(); render(); toast(`Deleted ${n} completed tasks`, { ic: 'trash' });
           } }, icon('trash'), 'Clear completed'), fileIn)),
     ], [
@@ -1545,7 +1555,12 @@
     const when = new Date(snap.at || Date.now());
     return h('button', { type: 'button', class: 'btn sm', title: `Snapshot saved ${when.toLocaleString()}`, onclick: () => {
       if (!confirm(`Go back to how things were at the start of ${dateLabel(snap.day).toLowerCase() === 'today' ? 'today' : dateLabel(snap.day)} (${snap.data.tasks.length} tasks)? Changes since then will be lost. Export a backup first if you're unsure.`)) return;
-      S = normalize(snap.data); syncStatuses(); localStorage.setItem(KEY, JSON.stringify(S)); applyTheme(); closeModal(); render();
+      const now = Date.now(), keepIds = new Set(snap.data.tasks.map((t) => t.id));
+      for (const t of S.tasks) if (!keepIds.has(t.id)) S.deleted[t.id] = now;
+      const deleted = S.deleted;
+      S = normalize({ ...snap.data, deleted: { ...(snap.data.deleted || {}), ...deleted }, metaAt: now });
+      S.tasks.forEach((t) => { t.updatedAt = now; delete S.deleted[t.id]; });
+      syncStatuses(); save(); applyTheme(); closeModal(); render();
       toast('Snapshot restored', { ic: 'undo' });
     } }, icon('undo'), `Restore ${dateLabel(snap.day).toLowerCase() === 'today' ? 'start of today' : dateLabel(snap.day)}`);
   }
@@ -2090,6 +2105,230 @@
     stagger.t = setTimeout(() => VIEW.classList.remove('enter'), 1100);
   }
 
+  // ---------- sync across devices (a secret GitHub gist) ----------
+  // Each browser keeps its own copy and merges with one shared file in a secret gist on your GitHub account:
+  // tasks merge one by one (the newest edit wins), deletions are remembered, and settings follow the newest change.
+  const SYNC_KEY = 'summit:sync';
+  const GIST_FILE = 'summit-data.json';
+  const API = 'https://api.github.com';
+  const LOCAL_SETTINGS = ['notify', 'dockMin']; // these belong to one device
+  const SY = { cfg: null, state: 'off', last: 0, err: '', timer: 0, busy: false, again: false, dirty: false, renderPending: false };
+  try { SY.cfg = JSON.parse(localStorage.getItem(SYNC_KEY)) || null; } catch { SY.cfg = null; }
+  if (DEMO) SY.cfg = null;
+
+  async function ghApi(path, opts = {}, token = SY.cfg?.token) {
+    const res = await fetch(`${API}${path}`, {
+      ...opts, cache: 'no-store',
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+    });
+    if (!res.ok) {
+      const e = new Error(res.status === 401 ? 'GitHub did not accept the token.' : res.status === 404 ? 'The sync gist was not found, or the token cannot use gists.' : res.status === 403 ? 'GitHub refused the request (rate limit or token permissions).' : `GitHub error ${res.status}`);
+      e.status = res.status;
+      throw e;
+    }
+    return res;
+  }
+  function payload(s) {
+    const { timer, lastBrief, ...rest } = s;
+    const settings = { ...s.settings };
+    for (const k of LOCAL_SETTINGS) delete settings[k];
+    return { ...rest, settings };
+  }
+  const metaOf = (s) => JSON.stringify([s.projects, s.statuses, payload(s).settings]);
+  let metaHash = null;
+
+  function mergeState(local, remote) {
+    const deleted = { ...(remote.deleted || {}) };
+    for (const [id, at] of Object.entries(local.deleted || {})) deleted[id] = Math.max(at, deleted[id] || 0);
+    const pick = new Map();
+    for (const t of [...(remote.tasks || []), ...(local.tasks || [])]) {
+      const cur = pick.get(t.id);
+      if (!cur || (t.updatedAt || 0) > (cur.updatedAt || 0)) pick.set(t.id, t);
+    }
+    const tasks = [...pick.values()].filter((t) => !(deleted[t.id] && deleted[t.id] >= (t.updatedAt || 0))).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    let seq = Math.max(local.seq || 0, remote.seq || 0, ...tasks.map((t) => t.num || 0));
+    const nums = new Set();
+    for (const t of tasks) { if (nums.has(t.num)) { t.num = ++seq; t.updatedAt = (t.updatedAt || 0) + 1; } nums.add(t.num); }
+    const old = Date.now() - 120 * 864e5;
+    for (const [id, at] of Object.entries(deleted)) if (at < old) delete deleted[id];
+    const meta = (remote.metaAt || 0) > (local.metaAt || 0) ? remote : local;
+    const focusKey = (f) => `${f.id}|${f.at}`;
+    const focus = [...new Map([...(remote.focus || []), ...(local.focus || [])].map((f) => [focusKey(f), f])).values()].sort((a, b) => a.at - b.at);
+    const rituals = { ...(remote.rituals || {}) };
+    for (const [k, v] of Object.entries(local.rituals || {})) if (v && (!rituals[k] || v > rituals[k])) rituals[k] = v;
+    const miles = (local.miles?.day || '') >= (remote.miles?.day || '') ? local.miles : remote.miles;
+    const settings = { ...(meta.settings || {}) };
+    for (const k of LOCAL_SETTINGS) if (local.settings && k in local.settings) settings[k] = local.settings[k];
+    return {
+      ...local, tasks, deleted, seq, focus, rituals, miles: miles || {},
+      projects: meta.projects || local.projects, statuses: meta.statuses || local.statuses, settings,
+      metaAt: Math.max(local.metaAt || 0, remote.metaAt || 0),
+      lastExport: Math.max(local.lastExport || 0, remote.lastExport || 0),
+      backupNudged: Math.max(local.backupNudged || 0, remote.backupNudged || 0),
+    };
+  }
+
+  async function readGist() {
+    const g = await (await ghApi(`/gists/${SY.cfg.gistId}`)).json();
+    const f = g.files?.[GIST_FILE];
+    if (!f) { const e = new Error('The sync gist is missing its data file.'); e.status = 404; throw e; }
+    const txt = f.truncated ? await (await fetch(f.raw_url, { cache: 'no-store' })).text() : f.content;
+    return JSON.parse(txt || '{}');
+  }
+  const writeGist = (data) => ghApi(`/gists/${SY.cfg.gistId}`, { method: 'PATCH', body: JSON.stringify({ files: { [GIST_FILE]: { content: JSON.stringify(data) } } }) });
+
+  const isTyping = () => !!document.activeElement?.closest?.('input, textarea, select, [contenteditable]');
+  function applyMerged(merged) {
+    const before = JSON.stringify(payload(S));
+    const keep = { timer: S.timer, lastBrief: S.lastBrief };
+    S = normalize({ ...merged, ...keep });
+    syncStatuses();
+    metaHash = metaOf(S);
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* reported by save() */ }
+    if (JSON.stringify(payload(S)) === before) return;
+    applyTheme();
+    if (isTyping() || !MODAL.hidden) SY.renderPending = true; else { renderFocus(); render(); }
+  }
+  document.addEventListener('focusout', () => setTimeout(() => {
+    if (SY.renderPending && !isTyping() && MODAL.hidden) { SY.renderPending = false; renderFocus(); render(); }
+  }, 50));
+
+  function syncSoon(delay = 1200) {
+    if (!SY.cfg || DEMO) return;
+    SY.dirty = true;
+    setSync('pending');
+    clearTimeout(SY.timer);
+    SY.timer = setTimeout(syncNow, delay);
+  }
+  async function syncNow() {
+    if (!SY.cfg?.gistId || DEMO) return;
+    if (SY.busy) { SY.again = true; return; }
+    if (!navigator.onLine) { setSync('offline'); return; }
+    SY.busy = true;
+    setSync('syncing');
+    try {
+      const remote = await readGist();
+      const wasDirty = SY.dirty;
+      SY.dirty = false;
+      if (remote && Array.isArray(remote.tasks)) applyMerged(mergeState(S, remote));
+      const out = payload(S);
+      if (wasDirty || JSON.stringify(out) !== JSON.stringify(payload({ ...remote, timer: null, lastBrief: null }))) await writeGist(out);
+      SY.last = Date.now();
+      SY.err = '';
+      setSync('ok');
+    } catch (e) {
+      SY.dirty = true;
+      SY.err = e.message || 'Could not reach GitHub.';
+      setSync(e.status === 401 ? 'auth' : navigator.onLine ? 'error' : 'offline');
+    } finally {
+      SY.busy = false;
+      if (SY.again) { SY.again = false; syncSoon(400); }
+    }
+  }
+  function setSync(state) {
+    SY.state = state;
+    renderSyncStatus();
+  }
+  function syncLabel() {
+    if (!SY.cfg) return 'Sync devices';
+    return { pending: 'Saving…', syncing: 'Syncing…', ok: `Synced ${SY.last ? ago(SY.last) : ''}`, offline: 'Offline · will sync', error: 'Sync problem', auth: 'Reconnect sync' }[SY.state] || 'Synced';
+  }
+  function renderSyncStatus() {
+    const state = SY.cfg ? SY.state : 'off';
+    for (const el of $$('[data-sync]')) {
+      el.dataset.sync = state;
+      el.title = SY.cfg ? `${syncLabel()}${SY.err ? ` · ${SY.err}` : ''}` : 'Sync your tasks across browsers and devices';
+      const label = $('.sync-label', el);
+      if (label) label.textContent = syncLabel();
+    }
+  }
+
+  async function connectSync(token) {
+    const res = await ghApi('/user', {}, token);
+    const user = await res.json();
+    let gistId = null;
+    for (let page = 1; page <= 10 && !gistId; page++) {
+      const list = await (await ghApi(`/gists?per_page=100&page=${page}`, {}, token)).json();
+      gistId = list.find((g) => g.files && g.files[GIST_FILE])?.id || null;
+      if (list.length < 100) break;
+    }
+    let created = false;
+    if (!gistId) {
+      const g = await (await ghApi('/gists', { method: 'POST', body: JSON.stringify({ description: 'Summit sync data (used by your Summit app, please do not edit)', public: false, files: { [GIST_FILE]: { content: JSON.stringify(payload(S)) } } }) }, token)).json();
+      gistId = g.id;
+      created = true;
+    }
+    SY.cfg = { token, gistId, login: user.login };
+    localStorage.setItem(SYNC_KEY, JSON.stringify(SY.cfg));
+    SY.dirty = true;
+    await syncNow();
+    return { login: user.login, created };
+  }
+  function disconnectSync() {
+    localStorage.removeItem(SYNC_KEY);
+    SY.cfg = null;
+    clearTimeout(SY.timer);
+    setSync('off');
+  }
+
+  function openSync() {
+    const connected = !!SY.cfg;
+    if (connected) {
+      const gistUrl = `https://gist.github.com/${SY.cfg.login}/${SY.cfg.gistId}`;
+      openModal('Sync across devices', [
+        h('div', { class: `sync-status s-${SY.state}` }, h('span', { class: 'sync-dot' }),
+          h('div', {}, h('b', {}, syncLabel()), h('span', {}, `Connected as ${SY.cfg.login}. Changes save within a second and other devices pick them up when you open or return to Summit.`))),
+        SY.err ? h('div', { class: 'callout' }, icon('bell'), SY.err) : null,
+        h('ul', { class: 'n-steps' },
+          h('li', {}, 'To add another device or browser, open Summit there and connect with the same token (or a new one with the same gist permission). Its tasks are merged with these.'),
+          h('li', {}, 'Your data is in a secret gist: ', h('a', { href: gistUrl, target: '_blank', rel: 'noopener', style: { color: 'var(--accent-2)' } }, 'view it on GitHub'), '. Only people with that link can see it.')),
+      ], [
+        h('button', { type: 'button', class: 'btn danger', style: { marginRight: 'auto' }, onclick: () => {
+          if (!confirm('Stop syncing in this browser? Your tasks stay here and in the gist; this browser just stops updating it.')) return;
+          disconnectSync(); closeModal(); toast('Sync turned off in this browser', { ic: 'x' });
+        } }, 'Disconnect this browser'),
+        h('button', { type: 'button', class: 'btn', onclick: async () => { await syncNow(); openSync(); } }, icon('undo'), 'Sync now'),
+        h('button', { type: 'submit', class: 'btn primary' }, 'Done'),
+      ], { onSubmit: closeModal, focus: false });
+      return;
+    }
+    const tokenIn = h('input', { class: 'input mono', type: 'password', placeholder: 'ghp_…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'GitHub token' });
+    const err = h('div', { class: 'callout', hidden: true });
+    const go = h('button', { type: 'submit', class: 'btn primary' }, 'Connect');
+    const tokenUrl = 'https://github.com/settings/tokens/new?scopes=gist&description=Summit%20sync';
+    openModal('Sync across devices', [
+      h('p', { class: 'sync-intro' }, 'Keep the same tasks on every browser and device. Summit saves them to a secret gist on your GitHub account and merges changes from each device, so nothing gets overwritten.'),
+      h('ol', { class: 'sync-steps' },
+        h('li', {}, h('b', {}, 'Create a token on GitHub. '), 'Keep only ', h('code', {}, 'gist'), ' ticked and pick ', h('i', {}, 'No expiration'), ' (or a long one) so sync never stops. Then click Generate token and copy it.',
+          h('div', {}, h('a', { class: 'btn sm', href: tokenUrl, target: '_blank', rel: 'noopener', style: { marginTop: '8px' } }, icon('external'), 'Create token on GitHub'))),
+        h('li', {}, h('b', {}, 'Paste it here and connect. '), 'Do the same once on each device or browser you use.', h('div', { style: { marginTop: '8px' } }, tokenIn))),
+      err,
+      h('p', { class: 'hint', style: { margin: 0, fontSize: '12px', color: 'var(--text-3)' } }, 'The token stays in this browser and can only read and write your gists. Revoke it any time at github.com → Settings → Developer settings → Tokens.'),
+    ], [
+      h('button', { type: 'button', class: 'btn ghost', onclick: closeModal }, 'Cancel'),
+      go,
+    ], { focus: false, onSubmit: async () => {
+      const token = tokenIn.value.trim();
+      if (!token) { tokenIn.focus(); return; }
+      go.disabled = true; go.textContent = 'Connecting…'; err.hidden = true;
+      try {
+        const r = await connectSync(token);
+        closeModal();
+        toast(r.created ? 'Sync is on' : 'Connected to your Summit data', { sub: r.created ? 'Connect your other devices with a token too.' : `Merged with what you already had, as ${r.login}.`, ic: 'check', ms: 8000 });
+      } catch (e) {
+        SY.cfg = null;
+        err.hidden = false;
+        err.replaceChildren(icon('bell'), e.status === 401 ? 'GitHub did not accept that token. Check you copied all of it.' : e.status === 404 || e.status === 403 ? 'That token can’t use gists. Create one with the “gist” box ticked.' : `Couldn’t reach GitHub: ${e.message}`);
+        go.disabled = false; go.textContent = 'Connect';
+      }
+    } });
+  }
+
+  // Keep devices in step: on return to the app, when back online, and every minute while open.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); else if (SY.dirty) syncNow(); });
+  addEventListener('online', () => syncNow());
+  setInterval(() => { if (!document.hidden) syncNow(); }, 60000);
+
   // ---------- theme ----------
   function applyTheme() {
     let t = S.settings.theme;
@@ -2126,6 +2365,7 @@
       { label: 'Plan my day', ic: 'sun', kbd: 'P', run: openPlan },
       { label: 'Daily review', ic: 'sunset', kbd: 'R', run: openReview },
       { label: 'Calendar & nudges', ic: 'bell', run: openNudges },
+      { label: 'Sync across devices', ic: 'cloud', run: openSync },
       { label: 'Configure board columns', ic: 'board', run: () => openConfigure() },
       { label: 'New project', ic: 'folder', run: () => openProject() },
       { label: 'Toggle light / dark theme', ic: 'moon', run: toggleTheme },
@@ -2645,6 +2885,7 @@
     'task-menu': (el) => { const t = byId(el.dataset.id); if (t) taskMenu(t, el); },
     'close-drawer': closeDrawer,
     compose: (el) => openComposer(el.dataset.status),
+    sync: openSync,
     'dock-toggle': () => { S.settings.dockMin = !S.settings.dockMin; save(); renderDock(); },
     pace: () => go('today'),
     'col-menu': (el) => colMenu(el.dataset.id, el),
@@ -2717,7 +2958,7 @@
   // ---------- sync & clocks ----------
   addEventListener('storage', (e) => {
     if (e.key !== KEY || DEMO || !e.newValue) return;
-    try { S = normalize(JSON.parse(e.newValue)); syncStatuses(); applyTheme(); setAmbient(false); renderFocus(); render(); } catch { /* ignore */ }
+    try { S = normalize(JSON.parse(e.newValue)); syncStatuses(); metaHash = metaOf(S); applyTheme(); setAmbient(false); renderFocus(); render(); } catch { /* ignore */ }
   });
 
   let lastDay = today();
@@ -2727,6 +2968,7 @@
     if (today() !== lastDay) { lastDay = today(); render(); morningBrief(); return; }
     // keep the "now" line on the timeline moving without a full re-render
     renderHud();
+    renderSyncStatus();
     const line = $('.tl-now');
     const nm = nowMin();
     if (line) line.style.top = `${(nm - S.settings.dayStart * 60) * PXM}px`;
@@ -2785,9 +3027,12 @@
   }
 
   // ---------- start ----------
+  metaHash = metaOf(S);
   applyTheme();
   setAmbient(false);
   sparks();
+  renderSyncStatus();
+  if (SY.cfg) syncNow();
   go(location.hash.slice(1) || 'today');
   stagger();
   renderFocus();
