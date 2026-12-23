@@ -186,9 +186,9 @@
     out.music = { sources: [], current: null, auto: true, ...(s.music || {}) };
     if (!Array.isArray(out.music.sources)) out.music.sources = [];
     out.music.sources = out.music.sources.filter((x) => x && ['youtube', 'ytm'].includes(x.kind)).map((x) => ({ ...x, kind: 'ytm' }));
-    const OLD = { 'yt-1am': 'ytm-1am', 'yt-coffee': 'ytm-coffee', 'yt-best': 'ytm-best', 'yt-compilations': 'ytm-compilations' };
+    const OLD = { 'yt-1am': 'ytm-1am', 'yt-coffee': 'ytm-coffee', 'yt-best': 'ytm-best', 'yt-compilations': 'ytm-compilations', 'ytm-cornfield': 'yt-cornfield' };
     if (OLD[out.music.current]) out.music.current = OLD[out.music.current];
-    if (out.music.current && /^(sp|yt)-/.test(out.music.current)) out.music.current = null;
+    if (out.music.current && /^sp-/.test(out.music.current)) out.music.current = null;
     if (out.music.current && /^u-/.test(out.music.current) && !out.music.sources.some((x) => x.id === out.music.current)) out.music.current = null;
     out.github = { logins: [], ...(s.github || {}) };
     if (!Array.isArray(out.statuses)) out.statuses = defaultStatuses();
@@ -2729,7 +2729,7 @@ void main(){
   // YouTube Music itself (a small window next to Summit), where it plays with your own account.
   const MUSIC_PRESETS = [
     { id: 'ytm-liked', kind: 'ytm', ref: 'list=LM', title: 'Your Liked music', sub: 'From your YouTube Music library', group: 'mine' },
-    { id: 'ytm-cornfield', kind: 'ytm', ref: 'v=JuSsvM8B4Jc', title: 'Cornfield Chase', sub: 'Hans Zimmer · Interstellar', group: 'focus' },
+    { id: 'yt-cornfield', kind: 'yt', ref: 'v=JuSsvM8B4Jc', title: 'Cornfield Chase', sub: 'Hans Zimmer · Interstellar · plays here, on repeat', group: 'here' },
     { id: 'ytm-1am', kind: 'ytm', ref: 'v=lTRiuFIWV54', title: '1 A.M Study Session', sub: 'Lofi Girl', group: 'focus' },
     { id: 'ytm-coffee', kind: 'ytm', ref: 'v=1fueZCTYkpA', title: 'Morning Coffee', sub: 'Lofi Girl', group: 'focus' },
     { id: 'ytm-best', kind: 'ytm', ref: 'v=n61ULEU7CO0', title: 'Best of lofi hip hop', sub: 'Lofi Girl', group: 'focus' },
@@ -2740,7 +2740,7 @@ void main(){
     { id: 'n-white', kind: 'noise', ref: 'white', title: 'White noise', sub: 'Masks chatter · plays in Summit' },
   ];
   const YTM_SEARCHES = ['Deep focus', 'Lofi beats', 'Peaceful piano', 'Ambient study', 'Instrumental coding'];
-  const KIND = { ytm: { name: 'YouTube Music', ic: 'play' }, noise: { name: 'Focus sound', ic: 'wave' }, synth: { name: 'Built-in music', ic: 'music' } };
+  const KIND = { ytm: { name: 'YouTube Music', ic: 'play' }, yt: { name: 'Plays here', ic: 'play' }, noise: { name: 'Focus sound', ic: 'wave' }, synth: { name: 'Built-in music', ic: 'music' } };
   const MUS = { el: $('#music'), src: null, playing: false, min: false, body: null, noise: null, launched: new Set() };
   const musicSources = () => [...(S.music.sources || []), ...MUSIC_PRESETS];
   const findSource = (id) => musicSources().find((x) => x.id === id);
@@ -2915,15 +2915,38 @@ void main(){
     setTimeout(() => { try { st.lfo.stop(); st.out.disconnect(); } catch { /* gone */ } }, 3000);
   }
 
-  // Built-in sounds (noise and Event Horizon) play inside Summit; these start and stop whichever is picked.
-  const isLocal = (src) => src && (src.kind === 'noise' || src.kind === 'synth');
+  // Everything that plays inside Summit: built-in sounds (noise, Event Horizon) and official tracks played
+  // through YouTube's embedded player. These start and stop with Summit's own controls and focus sessions.
+  const isLocal = (src) => src && (src.kind === 'noise' || src.kind === 'synth' || src.kind === 'yt');
+  const ytCmd = (func) => MUS.yt?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*');
+  addEventListener('message', (e) => {
+    if (!MUS.yt || e.source !== MUS.yt.contentWindow) return;
+    let d;
+    try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch { return; }
+    const state = d?.info?.playerState ?? (d?.event === 'onStateChange' ? d.info : undefined);
+    if (typeof state !== 'number' || state === -1) return;
+    const playing = state === 1 || state === 3;
+    if (playing !== MUS.playing) { MUS.playing = playing; musicHead(); }
+  });
+  function ytEmbed(src, autoplay) {
+    const v = new URLSearchParams(src.ref).get('v');
+    // the official upload, looped for the whole session; youtube.com (not nocookie) so a signed-in Premium account applies
+    const q = new URLSearchParams({ enablejsapi: '1', autoplay: autoplay ? '1' : '0', loop: '1', playlist: v, rel: '0', modestbranding: '1', playsinline: '1' });
+    if (location.protocol.startsWith('http')) q.set('origin', location.origin);
+    MUS.yt = h('iframe', { src: `https://www.youtube.com/embed/${v}?${q}`, title: src.title, allow: 'autoplay; encrypted-media; picture-in-picture', referrerpolicy: 'strict-origin-when-cross-origin', allowfullscreen: true });
+    MUS.yt.addEventListener('load', () => MUS.yt?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 'summit', channel: 'widget' }), '*'));
+    MUS.playing = autoplay;
+    return MUS.yt;
+  }
   function localPlay(src) {
+    if (src.kind === 'yt') { ytCmd('playVideo'); MUS.playing = true; return; }
     if (src.kind === 'noise') { noisePlay(src.ref); return; }
     noiseStop(true);
     if (!MUS.synth) MUS.synth = horizonStart();
     MUS.playing = !!MUS.synth;
   }
   function localStop(hard) {
+    if (MUS.yt) { ytCmd('pauseVideo'); if (hard) MUS.yt = null; }
     noiseStop(hard);
     if (MUS.synth) { horizonStop(MUS.synth); MUS.synth = null; }
     MUS.playing = false;
@@ -2939,7 +2962,10 @@ void main(){
     document.body.classList.add('music-on');
     MUS.body = h('div', { class: `mu-body k-${src.kind}` });
     MUS.el.replaceChildren(h('div', { class: 'mu-head' }), MUS.body);
-    if (isLocal(src)) {
+    if (src.kind === 'yt') {
+      MUS.min = false; // YouTube's rules: its player stays visible while it plays
+      MUS.body.append(ytEmbed(src, play));
+    } else if (isLocal(src)) {
       MUS.body.append(h('div', { class: 'mu-wave', 'aria-hidden': 'true' }, Array.from({ length: 28 }, (_, i) => h('i', { style: { '--d': `${(i * 137) % 900}ms`, '--h': `${30 + ((i * 53) % 70)}%` } }))));
       if (play) localPlay(src);
     } else {
@@ -2959,11 +2985,13 @@ void main(){
   }
   function musicPause() {
     if (!isLocal(MUS.src)) return; // YouTube Music is paused from its own window or the ⏯ key
+    if (MUS.src.kind === 'yt') { ytCmd('pauseVideo'); MUS.playing = false; musicHead(); return; }
     localStop(MUS.src.kind !== 'noise');
     musicHead();
   }
   function musicClose() {
     localStop(true);
+    MUS.body?.replaceChildren();
     MUS.src = null; MUS.playing = false;
     MUS.el.hidden = true;
     document.body.classList.remove('music-on');
@@ -2974,14 +3002,14 @@ void main(){
     const ytm = src.kind === 'ytm';
     MUS.el.classList.toggle('min', MUS.min);
     MUS.el.classList.toggle('playing', MUS.playing);
-    head.replaceChildren(
+    head.replaceChildren(...[
       h('span', { class: `mu-ic k-${src.kind}` }, icon(KIND[src.kind].ic)),
       h('div', { class: 'mu-t' }, h('b', {}, src.title), h('span', {}, ytm ? (MUS.launched.has(src.id) ? 'Playing in YouTube Music' : 'YouTube Music') : src.sub || KIND[src.kind].name)),
       ytm ? h('button', { class: 'icon-btn sm', title: 'Play in YouTube Music', 'aria-label': 'Play in YouTube Music', onclick: () => ytmLaunch(src) }, icon('external'))
         : h('button', { class: 'icon-btn sm', title: MUS.playing ? 'Pause' : 'Play', 'aria-label': MUS.playing ? 'Pause sound' : 'Play sound', onclick: () => (MUS.playing ? musicPause() : musicPlay()) }, icon(MUS.playing ? 'pause' : 'play')),
       h('button', { class: 'icon-btn sm', title: 'Choose music', 'aria-label': 'Choose music', onclick: openMusic }, icon('list')),
-      h('button', { class: 'icon-btn sm', title: MUS.min ? 'Show player' : 'Shrink player', 'aria-label': MUS.min ? 'Show player' : 'Shrink player', onclick: () => { MUS.min = !MUS.min; musicHead(); } }, icon(MUS.min ? 'expand' : 'down')),
-      h('button', { class: 'icon-btn sm', title: 'Close', 'aria-label': 'Close music', onclick: musicClose }, icon('x')));
+      src.kind === 'yt' ? null : h('button', { class: 'icon-btn sm', title: MUS.min ? 'Show player' : 'Shrink player', 'aria-label': MUS.min ? 'Show player' : 'Shrink player', onclick: () => { MUS.min = !MUS.min; musicHead(); } }, icon(MUS.min ? 'expand' : 'down')),
+      h('button', { class: 'icon-btn sm', title: 'Close', 'aria-label': 'Close music', onclick: musicClose }, icon('x'))].filter(Boolean));
   }
   // With "Play with focus" on: built-in sounds play and pause with the session, and your YouTube Music
   // pick opens when you start focusing (once per visit, so it doesn't pile up windows).
@@ -3033,7 +3061,8 @@ void main(){
       group('Focus picks', 'Open in YouTube Music', MUSIC_PRESETS.filter((x) => x.group === 'focus')),
       h('div', { class: 'mu-group' }, h('div', { class: 'plan-h' }, 'Find more in YouTube Music', h('span', {}, 'Then copy a playlist link and add it above')),
         h('div', { class: 'mu-search' }, YTM_SEARCHES.map((q) => h('a', { class: 'chip', href: `https://music.youtube.com/search?q=${encodeURIComponent(q)}`, target: '_blank', rel: 'noopener' }, icon('external'), q)))),
-      group('Built-in focus sounds', 'Play inside Summit, no internet needed', MUSIC_PRESETS.filter(isLocal)),
+      group('Plays inside Summit', null, MUSIC_PRESETS.filter((x) => x.group === 'here')),
+      group('Built-in focus sounds', 'No internet needed', MUSIC_PRESETS.filter((x) => x.kind === 'noise' || x.kind === 'synth')),
     ], [h('button', { type: 'submit', class: 'btn primary' }, 'Done')], { wide: true, focus: false, onSubmit: closeModal });
   }
 
