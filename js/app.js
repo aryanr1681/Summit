@@ -2304,42 +2304,259 @@ void main(){
   col *= 0.5 + 0.5 * pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.28);
   gl_FragColor = vec4(pow(col, vec3(0.95)) * 0.88, 1.0);
 }`;
-  const BH = { c: $('#bh'), gl: null, ok: null, raf: 0, last: 0, t0: 0, scale: 0.6, frames: [], u: {} };
+  // High-quality mode (WebGL2). The camera never moves, so the expensive part — how every light ray bends —
+  // is traced once at full screen resolution with fine steps and stored per pixel: where the ray crosses the
+  // disk (twice, for the lensed far side), whether it falls in, and the sky and ring light behind it. Each
+  // frame then only reads that map and spins a pre-rendered, high-detail texture of the gas. Sharp and cheap.
+  const BH_NOISE = `
+float h3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float n3(vec3 p){
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1.0, 0.0, 0.0)), f.x), mix(h3(i + vec3(0.0, 1.0, 0.0)), h3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0.0, 0.0, 1.0)), h3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(h3(i + vec3(0.0, 1.0, 1.0)), h3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
+float fbm(vec3 p, int oct){ float v = 0.0, a = 0.5; for (int i = 0; i < 7; i++) { if (i >= oct) break; v += a * n3(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return v; }`;
+  const BH2_VS = '#version 300 es\nin vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }';
+  // the gas texture: angle across, radius (2..26) down, four layers of swirl, streaks, fine filaments and dust
+  const BH2_NOISE_FS = `#version 300 es
+precision highp float;
+uniform vec2 uSize;
+out vec4 o;
+${BH_NOISE}
+void main(){
+  vec2 uv = gl_FragCoord.xy / uSize;
+  float a = uv.x * 6.2831853, r = 2.0 + uv.y * 24.0, ca = cos(a), sa = sin(a);
+  o = vec4(fbm(vec3(r * 0.9, ca * 3.0, sa * 3.0), 6), fbm(vec3(r * 3.6, ca * 1.4, sa * 1.4), 6),
+           fbm(vec3(r * 11.0, ca * 0.8, sa * 0.8), 5), fbm(vec3(r * 1.3 + 7.0, ca * 5.0, sa * 5.0), 6));
+}`;
+  const BH2_BAKE_FS = `#version 300 es
+precision highp float;
+uniform vec2 uRes;
+layout(location = 0) out vec4 oGeo;  // first and second disk crossing: radius, angle (radius 0 = none)
+layout(location = 1) out vec4 oAux;  // doppler at each crossing, fell into the hole, glow from the hot inner disk
+layout(location = 2) out vec4 oSky;  // background sky behind the disk, photon ring light
+${BH_NOISE}
+vec3 sky(vec3 d){
+  vec3 c = vec3(0.008, 0.011, 0.026);
+  float n = fbm(d * 2.2 + vec3(4.0), 6);
+  c += vec3(0.040, 0.055, 0.125) * n * n * 2.1;
+  c += vec3(0.065, 0.030, 0.085) * pow(fbm(d * 4.0 + vec3(9.0), 6), 3.0) * 2.6;
+  vec3 q = d * 260.0, id = floor(q), f = fract(q) - 0.5;
+  float s = h3(id);
+  if (s > 0.990) { float b = (s - 0.990) / 0.010; c += mix(vec3(1.0, 0.86, 0.72), vec3(0.76, 0.86, 1.0), h3(id + 3.0)) * smoothstep(0.32, 0.0, length(f)) * (0.45 + 2.6 * b * b); }
+  return c;
+}
+void main(){
+  vec2 uv = (gl_FragCoord.xy - vec2(0.58, 0.5) * uRes) / uRes.y;
+  float roll = -0.17;
+  uv = mat2(cos(roll), -sin(roll), sin(roll), cos(roll)) * uv;
+  vec3 ro = vec3(0.0, 5.4, -23.0);
+  vec3 fw = normalize(-ro), rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw)), up = cross(fw, rt);
+  vec3 v = normalize(fw * 1.5 + uv.x * rt + uv.y * up), p = ro;
+  vec3 hv = cross(p, v);
+  float h2 = dot(hv, hv);
+  vec4 geo = vec4(0.0), aux = vec4(0.0);
+  int n = 0;
+  float glow = 0.0, rmin = 100.0;
+  bool fell = false;
+  for (int i = 0; i < 600; i++) {
+    float r = length(p);
+    rmin = min(rmin, r);
+    if (r < 1.0) { fell = true; break; }
+    float dt = clamp(0.045 * r, 0.006, 0.8);
+    vec3 np = p + v * dt;
+    v += -1.5 * h2 * p / pow(r, 5.0) * dt;
+    if (p.y * np.y < 0.0 && n < 2) {
+      vec3 ip = mix(p, np, p.y / (p.y - np.y));
+      float rr = length(ip.xz);
+      if (rr > 2.0 && rr < 26.0) {
+        float dop = 1.0 + 0.6 * dot(normalize(vec3(-ip.z, 0.0, ip.x)), -normalize(v)) * sqrt(3.0 / rr);
+        if (n == 0) { geo.xy = vec2(rr, atan(ip.z, ip.x)); aux.x = dop; }
+        else { geo.zw = vec2(rr, atan(ip.z, ip.x)); aux.y = dop; }
+        n++;
+      }
+    }
+    glow += exp(-pow((r - 1.52) * 20.0, 2.0)) * dt;
+    p = np;
+    if (r > 48.0 && dot(p, v) > 0.0) break;
+  }
+  aux.z = fell ? 1.0 : 0.0;
+  aux.w = fell ? 0.0 : exp(-(rmin - 1.5) * 1.15);
+  oGeo = geo;
+  oAux = aux;
+  oSky = fell ? vec4(0.0) : vec4(sky(normalize(v)), glow);
+}`;
+  const BH2_DRAW_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uGeo, uAux, uSky, uNoise;
+uniform float uTime;
+uniform vec2 uRes;
+out vec4 o;
+vec4 gas(float r, float a){ return textureLod(uNoise, vec2(a * 0.15915494, (r - 2.0) / 24.0), 0.0); }
+vec4 disk(float r, float ang, float dop){
+  // two copies of the swirling gas, half a cycle apart and cross-faded, so the pattern never winds up too tight
+  float P = 48.0, t1 = mod(uTime, P), t2 = mod(uTime + P * 0.5, P), w = 1.0 - abs(2.0 * t1 / P - 1.0);
+  float k = 2.8 / pow(r, 1.5);
+  vec4 g = mix(gas(r, ang - t2 * k), gas(r, ang - t1 * k), w);
+  float dens = 0.16 + 1.1 * g.x * g.x + 0.75 * g.y * g.y + 0.55 * g.z * g.z;
+  dens *= smoothstep(2.1, 3.3, r) * (1.0 - smoothstep(11.0, 26.0, r)) * mix(1.9, 1.0, smoothstep(2.8, 6.5, r));
+  dens *= mix(1.0, 0.45, smoothstep(0.52, 0.72, g.w) * smoothstep(4.5, 9.0, r)); // darker dust lanes further out
+  float t = clamp((r - 2.6) / 15.0, 0.0, 1.0);
+  vec3 c = mix(vec3(1.0, 0.95, 0.9), vec3(1.0, 0.66, 0.52), smoothstep(0.0, 0.24, t));
+  c = mix(c, vec3(0.9, 0.5, 0.5), smoothstep(0.24, 0.48, t));
+  c = mix(c, vec3(0.42, 0.44, 0.82), smoothstep(0.44, 0.95, t));
+  c *= 0.82 + 0.36 * g.z; // filaments catch a little more light
+  float bright = 3.4 / pow(max(r - 1.9, 0.35), 1.05) * dop * dop;
+  return vec4(c * bright, clamp(dens, 0.0, 1.0) * 0.92);
+}
+vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+void main(){
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  vec4 g = texelFetch(uGeo, px, 0), x = texelFetch(uAux, px, 0), s = texelFetch(uSky, px, 0);
+  vec3 col = vec3(0.0);
+  float alpha = 0.0;
+  if (g.x > 0.0) { vec4 d = disk(g.x, g.y, x.x); col += d.rgb * d.a; alpha = d.a; }
+  if (g.z > 0.0) { vec4 d = disk(g.z, g.w, x.y); col += (1.0 - alpha) * d.rgb * d.a; alpha += (1.0 - alpha) * d.a; }
+  col += (1.0 - alpha) * s.rgb;
+  // the photon ring sits behind the near side of the disk; the glow of the hot inner disk spills over both
+  col += vec3(0.62, 0.8, 1.0) * s.a * 1.5 * (1.0 - 0.85 * alpha) + vec3(1.0, 0.86, 0.76) * x.w * (0.25 + 0.25 * (1.0 - alpha));
+  col = aces(col * 0.95);
+  vec2 q = gl_FragCoord.xy / uRes;
+  col *= 0.5 + 0.5 * pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.28);
+  // a whisper of grain hides banding in the dark gradients
+  float gr = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
+  o = vec4(pow(col, vec3(0.97)) * 0.9 + (gr - 0.5) / 255.0, 1.0);
+}`;
+
+  const BH = { c: $('#bh'), gl: null, ok: null, mode: null, raf: 0, last: 0, t0: 0, scale: 0.6, frames: [], u: {}, w: 0, h: 0, baked: false, bakeRow: 0 };
+  function glProgram(gl, vsSrc, fsSrc) {
+    const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : (console.warn(gl.getShaderInfoLog(s)), null); };
+    const vs = mk(gl.VERTEX_SHADER, vsSrc), fs = mk(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) return null;
+    const p = gl.createProgram();
+    gl.attachShader(p, vs); gl.attachShader(p, fs);
+    gl.bindAttribLocation(p, 0, 'a');
+    gl.linkProgram(p);
+    return gl.getProgramParameter(p, gl.LINK_STATUS) ? p : (console.warn(gl.getProgramInfoLog(p)), null);
+  }
+  function quad(gl) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  }
+  function makeTex(gl, w, h, internal, format, type, filter, wrapS) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
   function bhInit() {
     if (BH.ok !== null) return BH.ok;
     BH.ok = false;
-    const gl = BH.c?.getContext('webgl', { antialias: false, alpha: false, depth: false, powerPreference: 'low-power' });
+    if (!BH.c) return false;
+    const gl2 = BH.c.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'low-power' });
+    if (gl2 && gl2.getExtension('EXT_color_buffer_float')) {
+      const noise = glProgram(gl2, BH2_VS, BH2_NOISE_FS), bake = glProgram(gl2, BH2_VS, BH2_BAKE_FS), draw = glProgram(gl2, BH2_VS, BH2_DRAW_FS);
+      if (noise && bake && draw) {
+        const gl = gl2;
+        gl.bindVertexArray(gl.createVertexArray());
+        quad(gl);
+        // render the gas texture once
+        const NW = 2048, NH = 1024;
+        const noiseTex = makeTex(gl, NW, NH, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR, gl.REPEAT);
+        const nfb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, nfb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, noiseTex, 0);
+        gl.viewport(0, 0, NW, NH);
+        gl.useProgram(noise);
+        gl.uniform2f(gl.getUniformLocation(noise, 'uSize'), NW, NH);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        Object.assign(BH, { gl, mode: 'baked', progs: { bake, draw }, noiseTex, fb: gl.createFramebuffer(), tex: null });
+        BH.u = {
+          bakeRes: gl.getUniformLocation(bake, 'uRes'),
+          time: gl.getUniformLocation(draw, 'uTime'), res: gl.getUniformLocation(draw, 'uRes'),
+          geo: gl.getUniformLocation(draw, 'uGeo'), aux: gl.getUniformLocation(draw, 'uAux'), sky: gl.getUniformLocation(draw, 'uSky'), noise: gl.getUniformLocation(draw, 'uNoise'),
+        };
+        BH.c.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(BH.raf); BH.ok = false; BH.gl = null; sparks(); });
+        return (BH.ok = true);
+      }
+    }
+    // Fallback: trace every frame at reduced resolution (older browsers without WebGL2 float targets).
+    const gl = gl2 || BH.c.getContext('webgl', { antialias: false, alpha: false, depth: false, powerPreference: 'low-power' });
     if (!gl) return false;
-    const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : (console.warn(gl.getShaderInfoLog(s)), null); };
-    const vs = shader(gl.VERTEX_SHADER, 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }');
-    const fs = shader(gl.FRAGMENT_SHADER, BH_FRAG);
-    if (!vs || !fs) return false;
-    const prog = gl.createProgram();
-    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+    const prog = glProgram(gl, 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }', BH_FRAG);
+    if (!prog) return false;
     gl.useProgram(prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, 'a');
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    quad(gl);
     BH.gl = gl;
+    BH.mode = 'direct';
     BH.u = { res: gl.getUniformLocation(prog, 'uRes'), time: gl.getUniformLocation(prog, 'uTime') };
     BH.c.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cancelAnimationFrame(BH.raf); BH.ok = false; BH.gl = null; sparks(); });
     return (BH.ok = true);
   }
-  // Rendered below screen resolution and scaled up (it sits behind frosted glass anyway); drops lower if the
-  // computer can't keep up.
   function bhSize() {
-    const dpr = Math.min(devicePixelRatio || 1, 1.5);
-    let w = innerWidth * dpr * BH.scale, hh = innerHeight * dpr * BH.scale;
-    const cap = 900000;
-    if (w * hh > cap) { const k = Math.sqrt(cap / (w * hh)); w *= k; hh *= k; }
-    BH.c.width = Math.max(64, Math.round(w)); BH.c.height = Math.max(64, Math.round(hh));
-    BH.gl.viewport(0, 0, BH.c.width, BH.c.height);
+    const gl = BH.gl, dpr = Math.min(devicePixelRatio || 1, 2);
+    let w, hh;
+    if (BH.mode === 'baked') {
+      // full screen resolution, up to about 3.2 megapixels
+      w = innerWidth * dpr; hh = innerHeight * dpr;
+      const cap = 3200000;
+      if (w * hh > cap) { const k = Math.sqrt(cap / (w * hh)); w *= k; hh *= k; }
+    } else {
+      w = innerWidth * Math.min(dpr, 1.5) * BH.scale; hh = innerHeight * Math.min(dpr, 1.5) * BH.scale;
+      const cap = 900000;
+      if (w * hh > cap) { const k = Math.sqrt(cap / (w * hh)); w *= k; hh *= k; }
+    }
+    w = Math.max(64, Math.round(w)); hh = Math.max(64, Math.round(hh));
+    if (BH.c.width !== w || BH.c.height !== hh) { BH.c.width = w; BH.c.height = hh; }
+    gl.viewport(0, 0, w, hh);
+    if (BH.mode !== 'baked' || (BH.w === w && BH.h === hh && BH.tex)) return;
+    // new size: (re)allocate the per-pixel map and trace it again
+    BH.w = w; BH.h = hh;
+    if (BH.tex) BH.tex.forEach((t) => gl.deleteTexture(t));
+    BH.tex = [0, 1, 2].map(() => makeTex(gl, w, hh, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.NEAREST, gl.CLAMP_TO_EDGE));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, BH.fb);
+    BH.tex.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    BH.baked = false;
+    BH.bakeRow = 0;
+    BH.c.classList.add('baking');
+  }
+  // Trace the map a band at a time, so a slow graphics card never freezes the page.
+  function bhBakeStep() {
+    const gl = BH.gl, band = Math.max(64, Math.ceil(BH.h / 10));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, BH.fb);
+    gl.viewport(0, 0, BH.w, BH.h);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, BH.bakeRow, BH.w, band);
+    gl.useProgram(BH.progs.bake);
+    gl.uniform2f(BH.u.bakeRes, BH.w, BH.h);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    BH.bakeRow += band;
+    if (BH.bakeRow >= BH.h) { BH.baked = true; BH.c.classList.remove('baking'); }
   }
   function bhDraw(t) {
     const gl = BH.gl;
+    if (BH.mode === 'baked') {
+      if (!BH.baked) { bhBakeStep(); if (!BH.baked) return; }
+      gl.viewport(0, 0, BH.w, BH.h);
+      gl.useProgram(BH.progs.draw);
+      [BH.tex[0], BH.tex[1], BH.tex[2], BH.noiseTex].forEach((tx, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tx); });
+      gl.uniform1i(BH.u.geo, 0); gl.uniform1i(BH.u.aux, 1); gl.uniform1i(BH.u.sky, 2); gl.uniform1i(BH.u.noise, 3);
+      gl.uniform2f(BH.u.res, BH.w, BH.h);
+      gl.uniform1f(BH.u.time, t);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      return;
+    }
     gl.uniform2f(BH.u.res, BH.c.width, BH.c.height);
     gl.uniform1f(BH.u.time, t);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -2353,11 +2570,14 @@ void main(){
     bhSize();
     BH.frames = []; BH.last = 0;
     if (!BH.t0) BH.t0 = performance.now() - 8000;
-    if (reducedMotion()) { bhDraw(8); return true; }
+    const still = reducedMotion();
     const frame = (now) => {
       BH.raf = requestAnimationFrame(frame);
-      if (document.hidden || now - BH.last < 33) return;
-      if (BH.last) {
+      if (document.hidden) return;
+      if (BH.mode === 'baked' && !BH.baked) { bhDraw(0); if (BH.baked) bhDraw((now - BH.t0) / 1000); return; } // finish tracing first
+      if (still) { bhDraw(8); cancelAnimationFrame(BH.raf); BH.raf = 0; return; }
+      if (now - BH.last < 33) return;
+      if (BH.mode === 'direct' && BH.last) {
         BH.frames.push(now - BH.last);
         if (BH.frames.length >= 40) {
           const avg = BH.frames.reduce((a, b) => a + b, 0) / BH.frames.length;
